@@ -1,5 +1,11 @@
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    # Rewrite rules also see a folder addressed without a trailing slash, so /blog can be blog.php next to a
+    # blog/ folder of nested pages; the slash redirect for real folders is the rule further down.
+    <IfModule mod_dir.c>
+        DirectorySlash Off
+    </IfModule>
+    RewriteOptions AllowNoSlash
     # Relative rewrites work at the document root and in a subdirectory.
 
     # ── Block sensitive root-level files and directories ──
@@ -32,17 +38,22 @@
     RewriteCond %{DOCUMENT_ROOT}/404.php -f
     RewriteRule ^404(\.php)?/?$ - [R=404,L]
 
-    # ── Serve existing files and directories directly ──
-    RewriteCond %{REQUEST_FILENAME} -f [OR]
-    RewriteCond %{REQUEST_FILENAME} -d
+    # ── Serve existing files directly ──
+    RewriteCond %{REQUEST_FILENAME} -f
     RewriteRule ^ - [L]
 
     # ── Clean URLs for PHP pages ──
-    # /about -> /about.php (when that file exists)
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteCond %{REQUEST_FILENAME} !-d
+    # /about -> /about.php (when that file exists), also when a folder of nested pages
+    # has the same name: /blog -> blog.php next to blog/2026/post.php
     RewriteCond %{REQUEST_FILENAME}.php -f
     RewriteRule ^(.+?)/?$ $1.php [L]
+
+    # ── Folders: add the trailing slash, then serve them directly ──
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteCond %{REQUEST_URI} !/$
+    RewriteRule ^ %{REQUEST_URI}/ [R=301,L]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
 
     # ── Unknown addresses: a real 404 when the site has a 404 page ──
     RewriteCond %{REQUEST_FILENAME} !-f

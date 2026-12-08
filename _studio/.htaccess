@@ -1,3 +1,8 @@
+# The site root turns DirectorySlash off for its own rules; the Studio keeps the usual slash redirect.
+<IfModule mod_dir.c>
+    DirectorySlash On
+</IfModule>
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
     # Relative rewrites retain this installation's directory prefix.
