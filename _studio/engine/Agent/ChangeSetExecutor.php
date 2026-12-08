@@ -156,7 +156,7 @@ final class ChangeSetExecutor
                         'before_collections_json'=>CanonicalJson::encode($recovery['collection_indexes']),
                         'after_collections_json'=>CanonicalJson::encode($this->db->query('SELECT id, index_page_id FROM collections ORDER BY id')),
                     ]);
-                } else $this->files->syncPageRegistry(true);
+                } else $this->files->syncPageRegistry(true,array_column($manifest['files'],'path'));
                 $this->hook('after_projection',$operation);
                 $this->policy->require($actor,array_values(array_unique($scopes)));
                 $this->operations->finish($actor,$operation['operation_id'],$operation['lease_token'],'succeeded',[
