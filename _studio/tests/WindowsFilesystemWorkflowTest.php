@@ -50,6 +50,12 @@ try {
         throw new RuntimeException('Fresh installer did not apply migrations: ' . json_encode($installed));
     }
     echo 'PASS Real installer created a temporary owner, database and schema without a provider key' . PHP_EOL;
+    // A new installation is a plain PHP site (direct mode). This workflow is about the Studio's private draft, so switch it on.
+    $configFile = $root . '/_studio/data/config.json';
+    $config = json_decode((string) file_get_contents($configFile), true, 16, JSON_THROW_ON_ERROR);
+    if (($config['site_mode'] ?? null) !== 'direct') throw new RuntimeException('A new installation must start in direct mode.');
+    $config['site_mode'] = 'studio';
+    file_put_contents($configFile, json_encode($config));
     echo nativeProcess($root, 'workflow');
     echo 'Native filesystem workflow passed on ' . PHP_OS_FAMILY . ' / PHP ' . PHP_VERSION . PHP_EOL;
 } finally {
