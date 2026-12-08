@@ -39,6 +39,12 @@
     RewriteCond %{REQUEST_FILENAME}.php -f
     RewriteRule ^(.+?)/?$ $1.php [L]
 
+    # ── Unknown addresses: a real 404 when the site has a 404 page ──
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{DOCUMENT_ROOT}/404.php -f
+    RewriteRule ^ - [R=404,L]
+
     # ── Fallback to index.php when present ──
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
@@ -50,6 +56,8 @@
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^ _studio/data/default-index.php [L]
 </IfModule>
+
+ErrorDocument 404 /404.php
 
 # ── Security headers ──
 <IfModule mod_headers.c>
