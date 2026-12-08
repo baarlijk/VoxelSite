@@ -1,15 +1,15 @@
 <?php
 declare(strict_types=1);
 namespace VoxelSite\Agent;
-use VoxelSite\{Database, SiteWorkspace};
+use VoxelSite\{Capacity, Database, SiteWorkspace};
 
 /** Metadata and bytes stay private. Only the sealed reviewed manifest can apply. */
 final class ChangeSetStore
 {
-    public const MAX_STORAGE_BYTES = 536870912;
+    public const MAX_STORAGE_BYTES = Capacity::OFF ? \PHP_INT_MAX : 536870912;
     // Covers both retained versions, transient replacements, generated scripts,
     // directory entries and the bounded manifest before any staging write.
-    public const RESERVATION_BYTES = 2 * WorkspaceFiles::MAX_BYTES + 8 * 1048576;
+    public const RESERVATION_BYTES = Capacity::OFF ? Capacity::INITIAL_RESERVATION : 2 * WorkspaceFiles::MAX_BYTES + 8 * 1048576;
     public const METADATA_ALLOWANCE_BYTES = 1048576;
 
     public function __construct(private Database $db, private ActorPolicy $policy, private string $root)
@@ -146,7 +146,7 @@ final class ChangeSetStore
         $manifestJson = CanonicalJson::encode($manifest);
         $payloadJson = CanonicalJson::encode($payload);
         $accountedBytes = $bytes + strlen($manifestJson) + strlen($payloadJson) + self::METADATA_ALLOWANCE_BYTES;
-        if ($bytes < 0 || $accountedBytes > (int)$row['staged_bytes']) {
+        if ($bytes < 0 || (!Capacity::OFF && $accountedBytes > (int)$row['staged_bytes'])) {
             throw new OperationException('size_limit','The retained review exceeds its reserved storage. Split the work into smaller change sets.');
         }
         if ($this->db->update('agent_change_sets',[
@@ -159,6 +159,7 @@ final class ChangeSetStore
     private function reserveCapacity(int $existingBytes): void
     {
         $used = (int)$this->db->scalar('SELECT COALESCE(SUM(staged_bytes),0) FROM agent_change_sets');
+        Capacity::requireDisk($this->root, 0, 'a retained preparation');
         if ($used - $existingBytes + self::RESERVATION_BYTES > self::MAX_STORAGE_BYTES) {
             throw new OperationException('size_limit','There is not enough retained preparation storage for this attempt. Clean expired preparations in Studio before trying again.');
         }

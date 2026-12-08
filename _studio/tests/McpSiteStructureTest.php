@@ -119,13 +119,13 @@ $db->exec("UPDATE agent_change_sets SET status='expired', expires_at=0 WHERE sta
 $scopes=array_values(array_diff(json_decode($originalScopes,true),['structure:write']));$db->update('api_keys',['scopes'=>json_encode($scopes)],'id=?',[$key['id']]);
 $assetRequest=(object)['request_id'=>'asset-trusted-copy','base_draft_version'=>'draft:'.$workspace->status()['draft_version'],'brief_id'=>'assets:v1','summary'=>'Move an existing asset','intent'=>(object)['type'=>'move_asset','path'=>'assets/files/source.txt','destination'=>'assets/files/copied.txt']];
 WorkspaceFiles::write($root.'/draft','assets/files/source.txt','Exact asset bytes');$upload='upload_'.substr(hash('sha256','Exact asset bytes'),0,32);
-$review=$changes->prepareAssets($actor,$assetRequest,static fn($before)=>['operations'=>[
+$review=$changes->prepareAssets($actor,$assetRequest,fn($before)=>["operations"=>[
     (object)['type'=>'attach_asset','path'=>'assets/files/copied.txt','expected_hash'=>null,'upload_id'=>$upload],
-    (object)['type'=>'delete','path'=>'assets/files/source.txt','expected_hash'=>hash('sha256',$before['assets/files/source.txt'])],
-], 'assets'=>[$upload=>['path'=>'assets/files/copied.txt','content'=>$before['assets/files/source.txt']]]]);$counter++;
+    (object)['type'=>'delete','path'=>'assets/files/source.txt','expected_hash'=>hash_file('sha256',$root.'/draft/assets/files/source.txt')],
+], 'assets'=>[$upload=>['path'=>'assets/files/copied.txt','content'=>file_get_contents($root.'/draft/assets/files/source.txt')]]]);$counter++;
 ssCheck(ssApply($review)['status']==='succeeded' && $files->readFile('assets/files/copied.txt')==='Exact asset bytes' && !is_file($root.'/draft/assets/files/source.txt'),'Trusted asset planner preserves exact bytes without structure scope or image reprocessing');
 $assetRequest->request_id='asset-forbidden-seo';$assetRequest->base_draft_version='draft:'.$workspace->status()['draft_version'];
-ssReject(fn()=>$changes->prepareAssets($actor,$assetRequest,static fn($before)=>['operations'=>[(object)['type'=>'create','path'=>'_root/llms.txt','expected_hash'=>null,'content'=>'forbidden']]]),'invalid_path','Asset planner cannot use structure SEO elevation');
+ssReject(fn()=>$changes->prepareAssets($actor,$assetRequest,fn($before)=>["operations"=>[(object)['type'=>'create','path'=>'_root/llms.txt','expected_hash'=>null,'content'=>'forbidden']]]),'invalid_path','Asset planner cannot use structure SEO elevation');
 $db->update('api_keys',['scopes'=>$originalScopes],'id=?',[$key['id']]);
 ssCheck(SiteWorkspace::inventory($root.'/live')['files']===[],'Every structural operation leaves published site unchanged');
 echo "$checks structural checks passed\n";

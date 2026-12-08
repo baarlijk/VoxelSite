@@ -11,8 +11,8 @@ final class PromptService
     public function __construct(private Database $db, private ActorPolicy $policy, private SiteWorkspace $workspace,
         private OperationStore $operations, private ?string $shippedRoot = null, private ?string $customRoot = null)
     {
-        $this->shippedRoot ??= dirname($workspace->draftRoot()) . '/prompts';
-        $this->customRoot ??= dirname($workspace->draftRoot()) . '/custom_prompts';
+        $this->shippedRoot ??= $workspace->studioRoot() . '/prompts';
+        $this->customRoot ??= $workspace->studioRoot() . '/custom_prompts';
         $this->runner = new OperationRunner($db, $policy, $operations, $workspace->mutationLockPath(), false);
     }
     public static function inputSchema(string $method): array

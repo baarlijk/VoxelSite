@@ -10,7 +10,7 @@ final class StudioOwnerRecovery
 {
     public static function create(Database $db, SiteWorkspace $workspace, array $config = []): OwnerRecoveryService
     {
-        $studio = dirname($workspace->draftRoot()); $data = $studio . '/data'; $private = $data . '/agent';
+        $studio = $workspace->studioRoot(); $data = $studio . '/data'; $private = $data . '/agent';
         $policy = new ActorPolicy($db); $operations = new OperationStore($db, $policy, $workspace->mutationLockPath());
         $history = new WebsiteHistoryService($db, $workspace, $private);
         $changes = new ChangeSetExecutor($db, $policy, $workspace, new ChangeSetStore($db, $policy, $private . '/changes'), $operations);
@@ -73,7 +73,7 @@ final class StudioOwnerRecovery
         $row = $db->queryOne('SELECT payload_json FROM agent_configuration_requests WHERE id=? AND actor_key=? AND operation_id=? AND kind=?',
             [$op['preparation_id'], $op['actor_key'], $op['operation_id'], $op['kind']]);
         if (!is_string($row['payload_json'] ?? null) || strlen($row['payload_json']) > 67108864) throw new \RuntimeException('Invalid retained configuration journal.');
-        $payload = json_decode($row['payload_json'], true, 64, JSON_THROW_ON_ERROR); $studio = dirname($workspace->draftRoot());
+        $payload = json_decode($row['payload_json'], true, 64, JSON_THROW_ON_ERROR); $studio = $workspace->studioRoot();
         if (str_starts_with($op['kind'], 'prompts.')) {
             $files = [$payload['path'] => ['before' => $payload['before'], 'after' => $payload['after']]];
             $root = $studio . '/custom_prompts'; $domain = 'custom_prompts'; $encoded = false;

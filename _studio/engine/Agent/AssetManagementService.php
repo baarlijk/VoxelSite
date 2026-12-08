@@ -52,7 +52,7 @@ final class AssetManagementService
     {
         JsonSchema::validate($input,self::inputSchema('list'));$this->policy->require($actor,['assets:read']);
         $lock=SiteMutationLock::acquire($this->workspace->mutationLockPath(),$this->db);
-        $files=WorkspaceFiles::read($this->workspace);$version='draft:'.$this->workspace->status()['draft_version'];
+        $summary=WorkspaceFiles::summary($this->workspace);$files=$summary['sources'];$version='draft:'.$this->workspace->status()['draft_version'];
         if (isset($input->draft_version) && $input->draft_version!==$version || ($input->offset??0)>0 && ($input->draft_version??null)!==$version) {
             throw new OperationException('content_conflict','The asset list changed. Start again with the current draft version.');
         }
@@ -64,7 +64,7 @@ final class AssetManagementService
             if (isset($input->category) && $input->category!==$category) continue;
             if (str_contains($path,'/thumbs/')) continue;
             $assets[]=['path'=>$path,'filename'=>basename($path),'category'=>$category,'extension'=>pathinfo($path,PATHINFO_EXTENSION),
-                'size'=>strlen($bytes),'sha256'=>hash('sha256',$bytes),'meta'=>$catalog['assets'][$path]??self::metadata($path)];
+                'size'=>$summary['sizes'][$path],'sha256'=>$summary['hashes'][$path],'meta'=>$catalog['assets'][$path]??self::metadata($path)];
         }
         $offset=$input->offset??0;$limit=$input->limit??100;
         if ($offset>count($assets)) throw new OperationException('invalid_schema','Asset offset exceeds this inventory.');
@@ -76,9 +76,9 @@ final class AssetManagementService
     {
         JsonSchema::validate($input,self::inputSchema('inspect'));$this->policy->require($actor,['assets:read','files:read']);
         $path=$this->assetPath($input->path);$lock=SiteMutationLock::acquire($this->workspace->mutationLockPath(),$this->db);
-        $files=WorkspaceFiles::read($this->workspace);$found=AssetReferenceIndex::find($files,$path);
+        $summary=WorkspaceFiles::summary($this->workspace);$files=$summary['sources'];$found=AssetReferenceIndex::find($files,$path);
         $this->authorizeReferences($actor,$found['references'],false);
-        return $this->bounded(['path'=>$path,'exists'=>isset($files[$path]),'sha256'=>isset($files[$path])?hash('sha256',$files[$path]):null,
+        return $this->bounded(['path'=>$path,'exists'=>isset($files[$path]),'sha256'=>$summary['hashes'][$path]??null,
             'draft_version'=>'draft:'.$this->workspace->status()['draft_version'],'references'=>$found['references'],
             'analysis'=>'static_source_references','not_run'=>['dynamic_php_javascript_references','external_references'],'provider_calls'=>0]);
     }
@@ -99,7 +99,10 @@ final class AssetManagementService
             if (in_array($path,$catalog['folders'],true)) throw new OperationException('content_conflict','This folder is already present.');
             $catalog['folders'][]=$path;sort($catalog['folders'],SORT_STRING);
         } else {
-            $path=$this->assetPath($intent->path);$current=$before[$path]??null;
+            $path=$this->assetPath($intent->path);
+            WorkspaceFiles::load($this->workspace,$before,[$path]);   // media is not read up front; this one file is
+            $current=$before[$path]??null;
+            if ($current!==null) $after[$path]=$current;   // $after was copied before the bytes were loaded
             if (($current===null?null:hash('sha256',$current))!==$intent->expected_hash) throw new OperationException('content_conflict','This asset changed. Read its current hash and prepare again.');
             if ($intent->type!=='replace' && $current===null) throw new OperationException('invalid_path','This managed asset is missing.');
             $metadata=$catalog['assets'][$path]??self::metadata($path);

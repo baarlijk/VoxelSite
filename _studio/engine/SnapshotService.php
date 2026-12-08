@@ -7,8 +7,8 @@ use VoxelSite\Agent\{ActorPolicy, CanonicalJson, JsonSchema, OperationActor, Ope
 /** Website archives only. Business records and credentials are never captured. */
 final class SnapshotService
 {
-    public const MAX_FILES = 700;
-    public const MAX_BYTES = 33554432;
+    public const MAX_FILES = Capacity::OFF ? Capacity::FILES : 700;
+    public const MAX_BYTES = Capacity::OFF ? Capacity::BYTES : 33554432;
     public const EXCLUDED = ['submissions', 'notes', 'board', 'users', 'credentials', 'mail_settings',
         'action_definitions', 'draft_settings', 'server_configuration', 'immutable_library', 'unrelated_hosting_files'];
     private OperationRunner $runner;
@@ -95,14 +95,14 @@ final class SnapshotService
                 return $row;
             }
             if ((int) $this->db->scalar('SELECT COUNT(*) FROM site_snapshot_captures') >= 64
-                || (int) $this->db->scalar('SELECT COALESCE(SUM(staged_bytes),0) FROM site_snapshot_captures') + self::MAX_BYTES > 536870912) {
+                || (int) $this->db->scalar('SELECT COALESCE(SUM(staged_bytes),0) FROM site_snapshot_captures') + Capacity::reserve(self::MAX_BYTES) > Capacity::cap(536870912)) {
                 throw new OperationException('size_limit', 'Snapshot storage is full. Review retained archives in Studio.');
             }
             $id = 'snapshot_' . bin2hex(random_bytes(16));
             $this->db->insert('site_snapshot_captures', ['id' => $id, 'actor_key' => $actor->identity(), 'user_id' => $actor->userId,
                 'operation_id' => $input->operation_id, 'request_digest' => $digest, 'actor_json' => CanonicalJson::encode($actor->attribution()),
                 'status' => 'capturing', 'label' => $input->label, 'domain' => $input->domain,
-                'staged_bytes' => self::MAX_BYTES, 'created_at' => time()]);
+                'staged_bytes' => Capacity::reserve(self::MAX_BYTES), 'created_at' => time()]);
             return $this->db->queryOne('SELECT * FROM site_snapshot_captures WHERE id = ?', [$id]);
         });
         return $this->runner->start($actor, $input->operation_id, 'snapshots.create', $input,
@@ -613,7 +613,7 @@ final class SnapshotService
         $path = SiteWorkspace::resolveWithin($this->root, $id);
         if ($create) {
             if (!is_dir($path) && !mkdir($path, 0700, true)) throw new OperationException('host_capability_unavailable', 'Cannot create private snapshot storage.');
-            if (disk_free_space($path) < self::MAX_BYTES) throw new OperationException('host_capability_unavailable', 'Insufficient disk space for snapshot capture.');
+            Capacity::requireDisk($path, self::MAX_BYTES, 'snapshot capture');
             WorkspaceFiles::write($this->root, '.htaccess', "Require all denied\nDeny from all\n");
         }
         return $path;

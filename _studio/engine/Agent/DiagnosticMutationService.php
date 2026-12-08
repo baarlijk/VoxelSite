@@ -95,8 +95,8 @@ final class DiagnosticMutationService
             if (self::promptVersion($row) !== $input->version || 'draft:' . $payload['draft_version'] !== $input->draft_version) throw new OperationException('content_conflict', 'The interrupted generation or draft changed. Review it again.');
             $payload['rows'][(string) $row['id']] = self::promptVersion($row);
             if ($action === 'repair') {
-                $source = WorkspaceFiles::read($this->workspace); $candidate = $this->compile($source);
-                $payload['source_hashes'] = WorkspaceFiles::hashes($source);
+                $source = WorkspaceFiles::read($this->workspace,null,$unusedIdentity,$unusedReused,\VoxelSite\Capacity::OFF); $candidate = $this->compile($source);
+                $payload['source_hashes'] = WorkspaceFiles::currentHashes($this->workspace);
                 foreach (array_unique(array_merge(array_keys($source), array_keys($candidate))) as $path) {
                     $before = $source[$path] ?? null; $after = $candidate[$path] ?? null;
                     if ($before === $after) continue;
@@ -112,7 +112,7 @@ final class DiagnosticMutationService
         if (!$this->consistent($op)) throw new OperationException('content_conflict', 'Diagnostic inputs changed after review.');
         foreach ($payload['rows'] as $id => $version) if (self::promptVersion($this->prompt($actor, (int) $id)) !== $version) throw new OperationException('content_conflict', 'The selected history changed.');
         if ($payload['action'] === 'repair' && !$op['recovery']
-            && WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace)) !== $payload['source_hashes']) throw new OperationException('content_conflict', 'The draft changed before style repair.');
+            && WorkspaceFiles::currentHashes($this->workspace) !== $payload['source_hashes']) throw new OperationException('content_conflict', 'The draft changed before style repair.');
         $this->store->recordRecovery($actor, $op['operation_id'], $op['lease_token'], ['request_id' => $op['preparation_id']]);
         $root = $payload['action'] === 'logs_delete' ? $this->logsRoot : $this->workspace->draftRoot();
         foreach ($payload['files'] as $path => $file) $this->write($root, $path, $file['after']);
@@ -135,7 +135,7 @@ final class DiagnosticMutationService
             $before = $changes = [];
             foreach ($payload['files'] as $path => $file) { $before[$path] = $file['before'] === null ? null : base64_decode($file['before'], true); $changes[] = ['path' => $path, 'action' => $file['after'] === null ? 'delete' : 'write']; }
             (new RevisionManager($this->db, null, new FileManager($this->db, $this->workspace),
-                getenv('VS_TEST_REVISIONS_DIR') ?: dirname($this->workspace->draftRoot()) . '/revisions'))->recordAppliedRevision(
+                getenv('VS_TEST_REVISIONS_DIR') ?: $this->workspace->studioRoot() . '/revisions'))->recordAppliedRevision(
                 $changes, 'Repair interrupted generation styles', $actor->userId, $before, $commit, true);
         } else $commit();
         return ['committed' => true];
@@ -145,7 +145,7 @@ final class DiagnosticMutationService
         $payload = $this->payload($op);
         if (in_array($payload['action'], ['repair', 'cancel'], true) && $this->workspace->status()['draft_version'] !== $payload['draft_version']) return false;
         if ($payload['action'] === 'repair') {
-            $actual = WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace));
+            $actual = WorkspaceFiles::currentHashes($this->workspace);
             $expected = $payload['source_hashes'];
             foreach ($payload['files'] as $path => $_) { unset($actual[$path], $expected[$path]); }
             if ($actual !== $expected) return false;
@@ -180,15 +180,15 @@ final class DiagnosticMutationService
     }
     private function compile(array $files): array
     {
-        $root = dirname($this->workspace->draftRoot()) . '/data/agent/repair-staging/' . bin2hex(random_bytes(16));
+        $root = $this->workspace->studioRoot() . '/data/agent/repair-staging/' . bin2hex(random_bytes(16));
         try {
             WorkspaceFiles::write($root, '.htaccess', SiteWorkspace::ACCESS_MARKER . "\nRequire all denied\nDeny from all\n");
-            foreach ($files as $path => $bytes) WorkspaceFiles::write($root, $path, $bytes);
+            foreach ($files as $path => $bytes) if (!WorkspaceFiles::placeInto($this->workspace, $root, $path, $bytes)) WorkspaceFiles::write($root, $path, $bytes);
             $stage = new SiteWorkspace($this->db, $root, $this->workspace->publishedRoot(), $root . '-state', $this->workspace->publishedAssetsRoot(), false);
             if ((new \ReflectionMethod(FileManager::class, '__construct'))->getNumberOfParameters() < 2) throw new \LogicException('Explicit workspace injection required.');
             $fm = new FileManager($this->db, $stage); $fm->ensureStyleCssExists();
             if (!($fm->compileTailwind()['ok'] ?? false)) throw new OperationException('host_capability_unavailable', 'Style repair could not compile before changing the draft.');
-            return WorkspaceFiles::read($stage);
+            return WorkspaceFiles::read($stage,null,$unusedIdentity,$unusedReused,\VoxelSite\Capacity::OFF);
         } finally {
             if (is_dir($root)) {
                 $inventory = SiteWorkspace::inventory($root); $paths = array_keys($inventory['files'] + $inventory['directories']);

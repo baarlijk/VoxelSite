@@ -368,6 +368,8 @@ if ($method === 'POST' && $path === '/install/complete') {
             'app_key'     => $appKey,
             'installed_at' => gmdate('Y-m-d\TH:i:s\Z'),
             'version'     => '1.0.0',
+            // A new site is plain PHP: edits are live, no drafts, no reviews, no rollback. See "Site modes" in the README.
+            'site_mode'   => 'direct',
         ];
         file_put_contents($configPath, json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 

@@ -28,8 +28,7 @@ final class PublicationDiffService
         $this->policy->require($actor,['site:read','files:read','assets:read','forms:read']);
         $lock=SiteMutationLock::acquire($this->workspace->mutationLockPath(),$this->db);
         $this->workspace->assertReady();$state=$this->workspace->status();
-        $source=WorkspaceFiles::read($this->workspace);$hashes=WorkspaceFiles::hashes($source);
-        $sizes=array_map('strlen',$source);unset($source);
+        $summary=WorkspaceFiles::summary($this->workspace);$hashes=$summary['hashes'];$sizes=$summary['sizes'];unset($summary);
         try{$managed=$this->publish->publishedManifest();}catch(OperationException $error){
             if($error->errorCode!=='not_published')throw $error;$managed=[];
         }

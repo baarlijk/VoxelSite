@@ -300,7 +300,7 @@ if ($method === 'GET' && $path === '/preview/diff') {
         $db=\VoxelSite\Database::getInstance();$workspace=new \VoxelSite\SiteWorkspace($db);
         $policy=new \VoxelSite\Agent\ActorPolicy($db);
         $actor=\VoxelSite\Agent\BusinessStudioAdapter::actor();
-        $root=dirname($workspace->draftRoot()).'/data/agent/releases';
+        $root=$workspace->studioRoot().'/data/agent/releases';
         $publish=new \VoxelSite\Agent\PublishPlanService($db,$policy,$workspace,
             new \VoxelSite\Agent\ReleaseStore($db,$policy,$root),new \VoxelSite\Agent\OperationStore($db,$policy,$workspace->mutationLockPath()));
         $input=[];

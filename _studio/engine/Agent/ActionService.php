@@ -248,7 +248,7 @@ final class ActionService
         return $this->siteDataPath===ActionConfiguration::draftPath($this->workspace)
             ? ActionConfiguration::legacyPath($this->workspace) : $this->siteDataPath;
     }
-    private function releaseStore():ReleaseStore {return new ReleaseStore($this->db,$this->policy,dirname($this->workspace->draftRoot()).'/data/agent/releases');}
+    private function releaseStore():ReleaseStore {return new ReleaseStore($this->db,$this->policy,$this->workspace->studioRoot().'/data/agent/releases');}
     private function publishedSiteBytes():?string {$path=$this->workspace->resolvePublished('assets/data/site.json');return BusinessContracts::read(dirname($path),basename($path),1048576);}
     private function assertPublishedConfiguration(array $metadata):void {
         if(!array_key_exists('published_site_hash',$metadata))return;

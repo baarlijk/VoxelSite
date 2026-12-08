@@ -32,8 +32,8 @@ $settings = new Settings($db);
 $workspace = new \VoxelSite\SiteWorkspace($db);
 $previewDir = $workspace->draftRoot();
 $docRoot = $workspace->publishedRoot();
-$snapshotDir = getenv('VS_TEST_SNAPSHOT_DIR') ?: dirname($previewDir) . '/data/snapshots';
-$manifestPath = dirname($previewDir) . '/data/published-manifest.json';
+$snapshotDir = getenv('VS_TEST_SNAPSHOT_DIR') ?: $workspace->studioRoot() . '/data/snapshots';
+$manifestPath = $workspace->studioRoot() . '/data/published-manifest.json';
 $assetsDir = $workspace->publishedAssetsRoot();
 
 // Ensure snapshots directory exists

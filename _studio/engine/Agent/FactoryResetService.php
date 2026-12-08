@@ -9,7 +9,7 @@ final class FactoryResetService
     private string $root;
     public function __construct(private Database $db,private ActorPolicy $policy,private SiteWorkspace $workspace,
         private FactoryResetInventory $inventory)
-    {$this->root=dirname($workspace->draftRoot()).'/data/factory-resets';}
+    {$this->root=$workspace->studioRoot().'/data/factory-resets';}
     public static function inputSchema(string $method):array
     {
         $c=ToolContracts::class;
@@ -172,7 +172,7 @@ final class FactoryResetService
     private function assertIdle():void
     {
         SiteRecovery::assertWritable($this->db);
-        if(is_file(\VoxelSiteFactoryResetRuntime::path(dirname($this->workspace->draftRoot()),'data/updates/active.json'))
+        if(is_file(\VoxelSiteFactoryResetRuntime::path($this->workspace->studioRoot(),'data/updates/active.json'))
             ||is_file(\VoxelSiteFactoryResetRuntime::path($this->root,'active.json')))
             throw new OperationException('site_busy','Finish the active installation maintenance first.');
         if((int)$this->db->scalar("SELECT COUNT(*) FROM agent_operations WHERE state IN ('prepared','applying','recovery_required')")>0)

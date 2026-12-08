@@ -7,7 +7,7 @@ try{
     $db=Database::getInstance();$workspace=new SiteWorkspace($db);$policy=new ActorPolicy($db);
     $actor=new OperationActor('user',(int)($_REQUEST['_user']['id']??0),null,[],'studio_configured',null);
     $policy->requireOwnerSession($actor);
-    $studio=dirname($workspace->draftRoot());$private=$studio.'/data/agent';$config=loadConfig()??[];
+    $studio=$workspace->studioRoot();$private=$studio.'/data/agent';$config=loadConfig()??[];
     if(!is_string($config['app_key']??null))throw new OperationException('feature_disabled','Finish installation before resetting.');
     $approvals=new AdminApprovalStore($db,$policy,$workspace,$config['app_key']);
     $operations=new OperationStore($db,$policy,$workspace->mutationLockPath());

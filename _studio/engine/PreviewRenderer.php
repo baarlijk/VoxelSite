@@ -35,7 +35,7 @@ final class PreviewRenderer
             if ($extension !== 'php') return $this->asset($path,$absolute,$extension,$routeBase);
             if (SitePathPolicy::type($path) !== 'page') throw new OperationException('invalid_path','Render a site page, not a shared partial.');
             // Bound source inventory before instrumentation copies or PHP execution.
-            WorkspaceFiles::read($this->workspace);
+            WorkspaceFiles::read($this->workspace,null,$unusedIdentity,$unusedReused,\VoxelSite\Capacity::OFF);
             $preflight=$this->workspace->preflight();
             if (!$preflight['ok']) return ['status'=>409,'mime'=>'text/html; charset=utf-8','content'=>'','diagnostics'=>$preflight['issues'],'rendered'=>false];
             $temporary=null; $original=getcwd(); $level=ob_get_level(); $content='';
@@ -689,12 +689,18 @@ final class PreviewRenderer
         if ($temporaryRoot === false) throw new \RuntimeException('Preview temporary directory is unavailable.');
         $tempDir = $temporaryRoot . '/vx-preview-' . bin2hex(random_bytes(12));
         if (!mkdir($tempDir, 0700, true)) return null;
+        // In direct mode the preview root is the site folder itself, which also holds the engine, vendor code and private
+        // data. Only pages and partials belong in the copy; a private draft holds nothing else, so nothing changes there.
+        $siteFolder = is_dir($previewDir . '/_studio');
+        $engineFolders = ['_studio', 'vendor', 'node_modules', '_data', '_submissions', 'api', 'actions', 'i18n', 'storage', 'swarm', 'dist', 'data'];
         try {
-            $copy = function (string $relative = '') use (&$copy, $previewDir, $requestedPath, $tempDir): void {
+            $copy = function (string $relative = '') use (&$copy, $previewDir, $requestedPath, $tempDir, $siteFolder, $engineFolders): void {
                 $sourceDir = $relative === '' ? $previewDir : \VoxelSite\SiteWorkspace::resolveWithin($previewDir, $relative);
                 foreach (scandir($sourceDir) as $name) {
                     if ($name === '.' || $name === '..' || ($relative === '' && in_array($name, ['assets', '.htaccess', '.user.ini'], true))) continue;
+                    if ($siteFolder && ($name[0] === '.' || ($relative === '' && in_array($name, $engineFolders, true)))) continue;
                     $path = $relative === '' ? $name : $relative . '/' . $name;
+                    if ($siteFolder && is_file($sourceDir . '/' . $name) && !in_array(\VoxelSite\Agent\SitePathPolicy::type($path), ['page', 'partial'], true)) continue;
                     $source = \VoxelSite\SiteWorkspace::resolveWithin($previewDir, $path);
                     $target = $tempDir . '/' . $path;
                     if (is_dir($source)) {

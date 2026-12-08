@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VoxelSite\Agent;
-use VoxelSite\{Database, DesignManager, DesignTokens, PreviewRenderer, Settings, SiteMutationLock, SiteWorkspace, SnapshotService};
+use VoxelSite\{Capacity, Database, DesignManager, DesignTokens, PreviewRenderer, Settings, SiteMutationLock, SiteWorkspace, SnapshotService};
 
 /** Named private draft archives; saved designs never install live files. */
 final class DesignService
@@ -11,7 +11,7 @@ final class DesignService
         private DesignManager $designs, private RestorePlanService $restores, private OperationStore $operations,
         private ?string $actionsRoot = null, private ?string $previewRoot = null, private int $filesPerStep = 20)
     {
-        $data = dirname($workspace->draftRoot()) . '/data';
+        $data = $workspace->studioRoot() . '/data';
         $this->actionsRoot ??= $data . '/actions';
         $this->previewRoot ??= $data . '/agent/design-previews';
         if ($filesPerStep < 1 || $filesPerStep > 100) throw new \InvalidArgumentException('A bounded design copy budget is required.');
@@ -92,13 +92,13 @@ final class DesignService
                 if ($row['request_digest'] !== $digest) throw new OperationException('idempotency_conflict', 'This design operation ID belongs to different input.');
                 return $row;
             }
-            if ($this->db->count('agent_designs') >= 64 || (int) $this->db->scalar('SELECT COALESCE(SUM(staged_bytes),0) FROM agent_designs') + WorkspaceFiles::MAX_BYTES > 536870912) {
+            if ($this->db->count('agent_designs') >= 64 || (int) $this->db->scalar('SELECT COALESCE(SUM(staged_bytes),0) FROM agent_designs') + Capacity::reserve(WorkspaceFiles::MAX_BYTES) > Capacity::cap(536870912)) {
                 throw new OperationException('size_limit', 'Retained design storage is full.');
             }
             $id = 'design_' . bin2hex(random_bytes(16));
             $this->db->insert('agent_designs', ['id' => $id, 'actor_key' => $actor->identity(), 'user_id' => $actor->userId,
                 'operation_id' => $input->operation_id, 'request_digest' => $digest, 'status' => 'capturing',
-                'staged_bytes' => WorkspaceFiles::MAX_BYTES, 'created_at' => time(), 'updated_at' => time()]);
+                'staged_bytes' => Capacity::reserve(WorkspaceFiles::MAX_BYTES), 'created_at' => time(), 'updated_at' => time()]);
             return $this->db->queryOne('SELECT * FROM agent_designs WHERE id = ?', [$id]);
         });
         return $this->runner->start($actor, $input->operation_id, 'designs.save', $input, 'draft:' . $this->workspace->status()['draft_version'],
@@ -178,14 +178,14 @@ final class DesignService
             $lock = SiteMutationLock::acquire($this->workspace->mutationLockPath(), $this->db);
             $archive = $this->designs->archive($id);
             $files = $archive['domains']['draft']['files'];
-            foreach (WorkspaceFiles::read($this->workspace) as $name => $bytes) if (!DesignManager::isDesignPath($name)) $files[$name] = $bytes;
+            foreach (WorkspaceFiles::read($this->workspace,null,$unusedIdentity,$unusedReused,\VoxelSite\Capacity::OFF) as $name => $bytes) if (!DesignManager::isDesignPath($name)) $files[$name] = $bytes;
             if (count($files) > WorkspaceFiles::MAX_FILES || array_sum(array_map('strlen', $files)) > WorkspaceFiles::MAX_BYTES) throw new OperationException('size_limit', 'Saved design preview exceeds the private workspace budget.');
             $root = SiteWorkspace::resolveWithin($this->previewRoot, bin2hex(random_bytes(16)));
             try {
                 if (!mkdir($root . '/assets', 0700, true)) throw new OperationException('host_capability_unavailable', 'Cannot create a private design preview.');
                 WorkspaceFiles::write($this->previewRoot, '.htaccess', "Require all denied\nDeny from all\n");
                 WorkspaceFiles::write($root, '.htaccess', SiteWorkspace::ACCESS_MARKER . "\nRequire all denied\nDeny from all\n");
-                foreach ($files as $name => $bytes) WorkspaceFiles::write($root, $name, $bytes);
+                foreach ($files as $name => $bytes) if (!WorkspaceFiles::placeInto($this->workspace, $root, $name, $bytes)) WorkspaceFiles::write($root, $name, $bytes);
                 $staged = new SiteWorkspace($this->db, $root, $this->workspace->publishedRoot(), $root . '-state', $this->workspace->publishedAssetsRoot(), false);
                 $settings = new Settings($this->db);
                 $installation = rtrim((string) parse_url((string) $settings->get('workspace_base_url', $settings->get('site_url', '')), PHP_URL_PATH), '/');
@@ -209,7 +209,7 @@ final class DesignService
         $this->workspace->assertReady();
         $row = $this->db->queryOne("SELECT * FROM agent_designs WHERE id = ? AND status = 'capturing'", [$op['preparation_id']]);
         if (!$row) throw new OperationException('content_conflict', 'The design capture is unavailable.');
-        $files = array_filter(WorkspaceFiles::read($this->workspace), fn($path) => DesignManager::isDesignPath($path), ARRAY_FILTER_USE_KEY);
+        $files = array_filter(WorkspaceFiles::read($this->workspace,null,$unusedIdentity,$unusedReused,\VoxelSite\Capacity::OFF), fn($path) => DesignManager::isDesignPath($path), ARRAY_FILTER_USE_KEY);
         $manifest = ['format' => 3, 'files' => WorkspaceFiles::hashes($files), 'metadata' => ['pages' => $this->db->query('SELECT * FROM pages ORDER BY id')],
             'action_digest' => PublishPlanService::actionDigest($this->actionsRoot)];
         $digest = CanonicalJson::digest($manifest);
@@ -217,7 +217,7 @@ final class DesignService
         if ($row['digest'] === null) $this->db->update('agent_designs', ['manifest_json' => CanonicalJson::encode($manifest), 'digest' => $digest], 'id = ?', [$row['id']]);
         $root = $this->designs->directory($row['id']);
         if (!is_dir($root . '/preview/assets') && !mkdir($root . '/preview/assets', 0700, true)) throw new OperationException('host_capability_unavailable', 'Cannot create private design storage.');
-        if (disk_free_space($root) < WorkspaceFiles::MAX_BYTES) throw new OperationException('host_capability_unavailable', 'Insufficient space for design capture.');
+        Capacity::requireDisk($root, WorkspaceFiles::MAX_BYTES, 'design capture');
         WorkspaceFiles::write($this->designs->root(), '.htaccess', "Require all denied\nDeny from all\n");
         WorkspaceFiles::write($root . '/preview', '.htaccess', SiteWorkspace::ACCESS_MARKER . "\nRequire all denied\nDeny from all\n");
         $paths = array_keys($files); $next = (int) ($op['checkpoint']['next_file'] ?? 0); $end = min(count($paths), $next + $this->filesPerStep);

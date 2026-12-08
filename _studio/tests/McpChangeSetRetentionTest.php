@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+// This test exercises the fixed size limits, so it runs with the shipped numbers (see engine/Capacity.php).
+putenv('VS_SITE_LIMITS=legacy');
 require_once dirname(__DIR__) . '/engine/bootstrap.php';
 
 use VoxelSite\{Database, Migrator, Settings, SiteWorkspace, TailwindCompiler};

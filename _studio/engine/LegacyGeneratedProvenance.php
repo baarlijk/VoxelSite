@@ -22,7 +22,7 @@ final class LegacyGeneratedProvenance
         $settings=new Settings($db);
         $published=$settings->get('last_published_at');
         if(!self::timestamp($published))return null;
-        $manifestBytes=self::read(SiteWorkspace::resolveWithin(dirname($workspace->draftRoot()).'/data','published-manifest.json'));
+        $manifestBytes=self::read(SiteWorkspace::resolveWithin($workspace->studioRoot().'/data','published-manifest.json'));
         if($manifestBytes===null)return null;
         try{$manifest=json_decode($manifestBytes,true,32,JSON_THROW_ON_ERROR);}catch(\JsonException){return null;}
         $date=$manifest['updated_at']??null;

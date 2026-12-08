@@ -15,7 +15,7 @@ final class FactoryResetInventory
     public function __construct(private Database $db,private SiteWorkspace $workspace,private PublishPlanService $publish)
     { require_once dirname(__DIR__,2).'/static/factory-reset-runtime.php'; }
     public function roots():array
-    {return ['studio'=>dirname($this->workspace->draftRoot()),'published'=>$this->workspace->publishedRoot()];}
+    {return ['studio'=>$this->workspace->studioRoot(),'published'=>$this->workspace->publishedRoot()];}
     public function databasePath():string
     {
         $rows=$this->db->query('PRAGMA database_list');

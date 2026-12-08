@@ -1978,12 +1978,15 @@ $targetDir = $this->resolvePath($relativeDir);
             if (str_starts_with($item, '_')) continue;    // _partials, etc.
 
             if ($relativePrefix === '' && $item === 'assets') { continue; }
+            // In direct mode the site folder is scanned: leave out the engine, vendor code and private data around the site.
+            if ($this->workspace->isDirect() && $relativePrefix === '' && in_array($item, ['_studio', 'vendor', 'node_modules', 'swarm', 'storage', 'api', 'actions', 'i18n', 'data', 'dist'], true)) { continue; }
             $relativePath = $relativePrefix !== '' ? $relativePrefix . '/' . $item : $item;
             $fullPath = $this->resolvePath($relativePath);
 
             if (is_dir($fullPath)) {
                 $this->scanPreviewDirRecursive($fullPath, $relativePath, $results);
-            } elseif (preg_match('/\.(php|html)$/i', $item)) {
+            } elseif (preg_match('/\.(php|html)$/i', $item)
+                && (!$this->workspace->isDirect() || \VoxelSite\Agent\SitePathPolicy::type($relativePath) === 'page' || str_ends_with(strtolower($item), '.html'))) {
                 $slug = self::deriveSlugFromFilePath($relativePath);
 
                 $results[] = [
@@ -2030,10 +2033,13 @@ $targetDir = $this->resolvePath($relativeDir);
      * missing ordering data, so the Studio grid matches the
      * website's actual navigation order.
      */
-    public function syncPageRegistry(bool $refreshTitles = false): void
+    public function syncPageRegistry(bool $refreshTitles = false, ?array $onlyPaths = null): void
     {
         $lock = $this->mutationLock();
         $now = now();
+        // With $onlyPaths (the files a reviewed change just wrote) titles and descriptions are re-read for those pages
+        // only: re-reading every page after every change costs time in proportion to the size of the site.
+        $onlySet = $onlyPaths === null ? null : array_flip($onlyPaths);
         $files = $this->listPreviewFilesRecursive();
 
         // ── Phase 1: Build lookup maps ──
@@ -2080,7 +2086,8 @@ $targetDir = $this->resolvePath($relativeDir);
                 }
 
                 // Title repair: only if DB title looks auto-generated and file has a real title
-                $fileTitle = $this->extractTitle($file['path']);
+                $inScope = $onlySet === null || isset($onlySet[$file['path']]);
+                $fileTitle = $inScope ? $this->extractTitle($file['path']) : null;
                 if ($fileTitle !== null && (string) $existing['title'] !== $fileTitle) {
                     $autoTitle = ucfirst(str_replace('-', ' ', basename($slug)));
                     if ($refreshTitles || (string) $existing['title'] === $autoTitle) {
@@ -2088,7 +2095,7 @@ $targetDir = $this->resolvePath($relativeDir);
                     }
                 }
 
-                if ($refreshTitles) {
+                if ($refreshTitles && $inScope) {
                     $metadata = $this->extractPageMetadata($file['path']);
                     if (($existing['description'] ?? null) !== ($metadata['description'] ?? null)) {
                         $repairs['description'] = $metadata['description'] ?? null;

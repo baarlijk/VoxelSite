@@ -14,7 +14,7 @@ final class AssetHttpAdapter
     private ChangeSetExecutor $executor;
     public function __construct(private Database $db,private SiteWorkspace $workspace,?string $privateRoot=null,?string $legacyMetadata=null)
     {
-        $privateRoot??=dirname($workspace->draftRoot()).'/data/agent';$this->privateRoot=$privateRoot;$this->policy=new ActorPolicy($db);
+        $privateRoot??=$workspace->studioRoot().'/data/agent';$this->privateRoot=$privateRoot;$this->policy=new ActorPolicy($db);
         $store=new ChangeSetStore($db,$this->policy,$privateRoot.'/changes');
         $this->changes=new ChangeSetService($db,$this->policy,$workspace,new BriefStore($db,$this->policy),$store,
             fn($actor,$id,$path)=>$this->uploads()->finalizedBytes($actor,$id,$path));

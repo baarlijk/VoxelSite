@@ -9,7 +9,7 @@ final class DiagnosticsService
     public const MAX_LOG_BYTES = 8388608;
     public function __construct(private Database $db, private ActorPolicy $policy, private SiteWorkspace $workspace,
         private OperationStore $operations, private ?string $logsRoot = null, #[\SensitiveParameter] private ?string $appKey = null)
-    { $this->logsRoot ??= dirname($workspace->draftRoot()) . '/logs'; }
+    { $this->logsRoot ??= $workspace->studioRoot() . '/logs'; }
     public static function inputSchema(string $method): array
     {
         if (in_array($method, ['logs_delete', 'history_delete', 'repair', 'cancel'], true)) return DiagnosticMutationService::inputSchema($method);
@@ -245,7 +245,7 @@ final class DiagnosticsService
     public function mailLog(OperationActor $actor, \stdClass $input): array
     {
         JsonSchema::validate($input, self::inputSchema('mail_log')); $this->policy->require($actor, ['diagnostics:read']);
-        $root = dirname($this->workspace->draftRoot()) . '/data';
+        $root = $this->workspace->studioRoot() . '/data';
         if (!file_exists(SiteWorkspace::resolveWithin($root, 'mail.log'))) return ['entries' => [], 'redacted' => true, 'provider_calls' => 0];
         [$safe] = $this->logSnapshot('mail.log', $root); $entries = [];
         foreach (array_slice(explode("\n", trim($safe)), -$input->limit) as $line) {

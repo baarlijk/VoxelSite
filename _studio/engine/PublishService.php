@@ -19,7 +19,7 @@ final class PublishService
         $this->workspace=$workspace??new SiteWorkspace($this->db);
         $this->policy=new ActorPolicy($this->db);
         $this->operations=new OperationStore($this->db,$this->policy,$this->workspace->mutationLockPath());
-        $data=dirname($this->workspace->draftRoot()).'/data';
+        $data=$this->workspace->studioRoot().'/data';
         $this->plans=$plans??new PublishPlanService($this->db,$this->policy,$this->workspace,
             new ReleaseStore($this->db,$this->policy,$data.'/agent/releases'),$this->operations,
             $data.'/actions',$data.'/published-manifest.json');
@@ -31,6 +31,15 @@ final class PublishService
         return ProviderCallPolicy::runExternal(function() use($actor,$request,$createSnapshot,$source):array {
             if($actor===null)throw new OperationException('credential_migration_required','Publishing requires a current account-bound operation actor.');
             $this->policy->require($actor,['publish:write']);
+            if($this->workspace->isDirect()) {
+                // No draft to publish: build the derived files in place.
+                $built=(new DirectBuild($this->db,$this->workspace))->run();
+                $count=count($built['written']);
+                return ['message'=>$count===0?'Nothing to update: the site is already built.':$count.' file(s) updated.','published'=>$built['written'],'removed'=>[],
+                    'snapshot_id'=>null,'aeo_files'=>$built['generated']['aeo']??[],'agentic_files'=>[],'errors'=>[],
+                    'operation'=>['status'=>'succeeded','kind'=>'publish.direct','result'=>['published'=>$built['written'],'seconds'=>$built['seconds']]],
+                    'provider_calls'=>0,'recovery_snapshot_required'=>false,'optional_archive_requested'=>false];
+            }
             $id=$request['operation_id']??($source==='api'?null:'publish_'.bin2hex(random_bytes(16)));
             if(!is_string($id) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/D',$id))throw new OperationException('invalid_schema','Use a stable publish operation ID.');
             if(array_key_exists('checkpoint',$request)) {

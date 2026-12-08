@@ -69,7 +69,7 @@ final class ChangeSetExecutor
             $this->changes->get($actor,$change['id']);
             $state=$this->workspace->status();
             if ('draft:'.$state['draft_version']!==$manifest['base_draft_version']
-                || WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace))!==$manifest['before']) {
+                || WorkspaceFiles::treeHashes($this->workspace)!==$manifest['before']) {
                 throw new OperationException('content_conflict','The complete draft differs from the reviewed source. Prepare a new change set.');
             }
             if (isset($manifest['projection']) && CanonicalJson::digest($this->db->query('SELECT * FROM pages ORDER BY id')) !== CanonicalJson::digest($manifest['projection']['before'])) {
@@ -113,7 +113,7 @@ final class ChangeSetExecutor
         }
         if ($index<count($manifest['files'])) return ['complete'=>false,'phase'=>'files',
             'checkpoint'=>['next_file'=>$index,'total_files'=>count($manifest['files'])],'recovery'=>$recovery];
-        if (WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace))!==$manifest['after']) throw new OperationException('content_conflict','The final workspace differs from the exact reviewed manifest.');
+        if (WorkspaceFiles::treeHashes($this->workspace)!==$manifest['after']) throw new OperationException('content_conflict','The final workspace differs from the exact reviewed manifest.');
         // A sealed editor save/compile may prove there are no changed bytes.
         // Its source preconditions were checked above; retain the receipt only.
         $projectionChanged=isset($manifest['projection'])
@@ -156,7 +156,7 @@ final class ChangeSetExecutor
                         'before_collections_json'=>CanonicalJson::encode($recovery['collection_indexes']),
                         'after_collections_json'=>CanonicalJson::encode($this->db->query('SELECT id, index_page_id FROM collections ORDER BY id')),
                     ]);
-                } else $this->files->syncPageRegistry(true);
+                } else $this->files->syncPageRegistry(true,array_column($manifest['files'],'path'));
                 $this->hook('after_projection',$operation);
                 $this->policy->require($actor,array_values(array_unique($scopes)));
                 $this->operations->finish($actor,$operation['operation_id'],$operation['lease_token'],'succeeded',[
@@ -195,7 +195,7 @@ final class ChangeSetExecutor
         if (!$recovery) return true; // No writes were permitted before recovery capture.
         if (CanonicalJson::digest($this->db->query('SELECT * FROM pages ORDER BY id')) !== CanonicalJson::digest($recovery['pages'])
             || (isset($recovery['collection_indexes']) && CanonicalJson::digest($this->db->query('SELECT id, index_page_id FROM collections ORDER BY id')) !== CanonicalJson::digest($recovery['collection_indexes']))) return false;
-        $current=WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace));
+        $current=WorkspaceFiles::treeHashes($this->workspace);
         foreach (array_unique(array_merge(array_keys($current),array_keys($recovery['before']),array_keys($recovery['after']))) as $path) {
             if (($current[$path]??null)!==($recovery['before'][$path]??null)
                 && ($current[$path]??null)!==($recovery['after'][$path]??null)) return false;
@@ -246,7 +246,7 @@ final class ChangeSetExecutor
             }
             require_once dirname(__DIR__).'/SiteControlSnapshots.php';
             \scRestoreProjection($this->db,['pages'=>$recovery['pages'],'collection_indexes'=>$recovery['collection_indexes'] ?? []]);
-            if (WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace))!==$recovery['before']) $remaining[]='workspace_manifest';
+            if (WorkspaceFiles::treeHashes($this->workspace)!==$recovery['before']) $remaining[]='workspace_manifest';
         } catch (\Throwable) { $remaining[]='page_projection'; }
         return ['restored'=>$remaining===[],'remaining_paths'=>array_values(array_unique($remaining))];
     }

@@ -38,6 +38,10 @@ foreach (['external','later'] as $mode) {
         'ai_provider'=>'openai','ai_api_key'=>'sk-must-not-be-stored','ai_model'=>'unused-model'];
     $response=installRequest($root,$request);
     installCheck($response['status']===200 && $response['response']['ok'],$mode.': real installer completes under provider-forbidden guard');
+    // A new installation is a plain PHP site. The rest of this test is about the Studio (private draft, reviews), so switch it on for this customer.
+    $configFile=$root.'/_studio/data/config.json';$config=json_decode((string)file_get_contents($configFile),true);
+    installCheck(($config['site_mode']??null)==='direct',$mode.': a new installation starts as a plain PHP site (direct mode)');
+    $config['site_mode']='studio';file_put_contents($configFile,json_encode($config));
     installCheck($response['response']['redirect']==='/subdirectory/_studio/workspace.php',
         $mode.': installation continues at private workspace setup in its own subdirectory');
     $state=installRequest($root,['operation'=>'inspect']);

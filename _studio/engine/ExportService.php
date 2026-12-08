@@ -6,8 +6,8 @@ use VoxelSite\Agent\{ActorPolicy,CanonicalJson,DownloadGrantStore,JsonSchema,Ope
 /** Shared portable archive preparation. All source and output bytes are retained before review. */
 final class ExportService
 {
-    public const MAX_FILES=700;
-    public const MAX_BYTES=41943040;
+    public const MAX_FILES=Capacity::OFF ? Capacity::FILES : 700;
+    public const MAX_BYTES=Capacity::OFF ? Capacity::BYTES : 41943040;
     private float $started=0;
     private float $seconds=10;
     private int $budget=self::MAX_BYTES;

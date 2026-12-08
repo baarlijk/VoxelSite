@@ -76,7 +76,7 @@ final class PreviewService
             $this->policy->require($actor,['files:read','assets:read']);
             $this->page($input->path);
             $origin=self::canonicalOrigin($this->origin);
-            $paths=array_keys(WorkspaceFiles::read($this->workspace));
+            $paths=array_keys(WorkspaceFiles::read($this->workspace,null,$unusedIdentity,$unusedReused,\VoxelSite\Capacity::OFF));
             $grant=$this->grants->create($actor,$input->path,$paths);
             return ['preview_id'=>$grant['preview_id'],'draft_version'=>$grant['draft_version'],
                 'browser_url'=>$origin.$this->endpointPath().'#ticket='.$grant['ticket'],

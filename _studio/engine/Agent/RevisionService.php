@@ -9,8 +9,8 @@ final class RevisionService
     public function __construct(private Database $db, private ActorPolicy $policy, private SiteWorkspace $workspace,
         private RestorePlanService $restores, private ?string $revisionsRoot = null, private ?string $stagingRoot = null)
     {
-        $this->revisionsRoot ??= getenv('VS_TEST_REVISIONS_DIR') ?: dirname($workspace->draftRoot()) . '/revisions';
-        $this->stagingRoot ??= dirname($workspace->draftRoot()) . '/data/agent/revision-previews';
+        $this->revisionsRoot ??= getenv('VS_TEST_REVISIONS_DIR') ?: $workspace->studioRoot() . '/revisions';
+        $this->stagingRoot ??= $workspace->studioRoot() . '/data/agent/revision-previews';
     }
 
     public static function inputSchema(string $method): array
