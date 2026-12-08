@@ -86,6 +86,12 @@ $sitemap = (string) file_get_contents($root . '/site/sitemap.xml'); $llms = (str
 modeCheck(!str_contains($sitemap, '/404<') && !str_contains($sitemap, '/hidden-tool<') && !str_contains($llms, '/hidden-tool)'), 'The 404 page and noindex pages stay out of the sitemap and llms.txt');
 unlink($root . '/site/404.php'); unlink($root . '/site/hidden-tool.php');
 (new DirectBuild($db, $workspace))->run();
+rename($root . '/site/assets/data/site.json', $root . '/site/assets/data/site.json.off');
+unlink($root . '/site/sitemap.xml'); unlink($root . '/site/robots.txt');
+(new DirectBuild($db, $workspace))->run();
+modeCheck(is_file($root . '/site/sitemap.xml') && str_contains((string) file_get_contents($root . '/site/robots.txt'), 'Sitemap:'), 'A site without site.json still gets a sitemap and robots.txt');
+rename($root . '/site/assets/data/site.json.off', $root . '/site/assets/data/site.json');
+(new DirectBuild($db, $workspace))->run();
 $stray = array_filter(glob($root . '/studio/data/direct-build/*') ?: [], fn($p) => true);
 modeCheck($stray === [], 'The build leaves no staging folders behind');
 modeCheck(filesize($sparse) === 3 * 1024 * 1024 * 1024, 'The build did not touch the media');

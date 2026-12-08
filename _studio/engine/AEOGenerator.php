@@ -72,7 +72,19 @@ class AEOGenerator
         $this->workspace?->assertReady();
         $site = $this->loadSiteData();
         if ($site === null) {
-            return ['generated' => [], 'skipped' => 'No assets/data/site.json found'];
+            // robots.txt and the sitemap come from the pages, not from the site data: a site without
+            // assets/data/site.json still gets them. llms.txt, the schema and the MCP server need the data.
+            if ($this->workspace !== null) {
+                return ['generated' => [], 'skipped' => 'No assets/data/site.json found'];
+            }
+            $this->writeFileAtomic($this->docRoot . '/robots.txt', $this->generateRobotsTxt($baseUrl));
+            $generated = ['robots.txt'];
+            $sitemapXml = $this->generateSitemapXml($baseUrl);
+            if ($sitemapXml !== null) {
+                $this->writeFileAtomic($this->docRoot . '/sitemap.xml', $sitemapXml);
+                $generated[] = 'sitemap.xml';
+            }
+            return ['generated' => $generated, 'skipped' => 'No assets/data/site.json found'];
         }
 
         $generated = [];
