@@ -42,6 +42,8 @@ final class DirectBuild
                 $to = $candidate . '/' . $relative;
                 if (!is_dir(dirname($to)) && !mkdir(dirname($to), 0700, true)) throw new OperationException('host_capability_unavailable', 'Cannot stage ' . $relative . '.');
                 if (!copy($absolute, $to)) throw new OperationException('host_capability_unavailable', 'Cannot stage ' . $relative . '.');
+                // Keep the modification time: the sitemap dates each page from its file.
+                @touch($to, (int) filemtime($absolute));
                 $textBytes += filesize($to);
                 $sent[$relative] = hash_file('sha256', $to);
             });

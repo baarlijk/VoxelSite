@@ -76,6 +76,9 @@ foreach (['sitemap.xml', 'robots.txt', 'llms.txt', 'assets/css/tailwind.css'] as
 modeCheck(str_contains((string) file_get_contents($root . '/site/sitemap.xml'), 'https://fixture.invalid'), 'The sitemap uses the site address');
 $again = (new DirectBuild($db, $workspace))->run();
 modeCheck($again['written'] === [], 'A second build changes nothing');
+touch($root . '/site/index.php', strtotime('2024-03-05 12:00:00'));
+(new DirectBuild($db, $workspace))->run();
+modeCheck(str_contains((string) file_get_contents($root . '/site/sitemap.xml'), '<lastmod>2024-03-05</lastmod>'), 'The sitemap dates a page from its file, not from the build');
 $stray = array_filter(glob($root . '/studio/data/direct-build/*') ?: [], fn($p) => true);
 modeCheck($stray === [], 'The build leaves no staging folders behind');
 modeCheck(filesize($sparse) === 3 * 1024 * 1024 * 1024, 'The build did not touch the media');

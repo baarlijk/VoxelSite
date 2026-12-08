@@ -675,7 +675,7 @@ class AEOGenerator
 
             $xml .= '  <url>' . "\n";
             $xml .= '    <loc>' . htmlspecialchars($loc, ENT_XML1, 'UTF-8') . '</loc>' . "\n";
-            $xml .= '    <lastmod>' . $now . '</lastmod>' . "\n";
+            $xml .= '    <lastmod>' . $this->pageModified($slug, $now) . '</lastmod>' . "\n";
             $xml .= '    <priority>' . $priority . '</priority>' . "\n";
             $xml .= '  </url>' . "\n";
         }
@@ -1660,6 +1660,20 @@ MCP_PHP;
      *
      * @return array<int, array{slug: string, title: string}>
      */
+    /**
+     * The date a page last changed, from its file: a sitemap that stamps every page with the day of the build tells
+     * search engines that everything changed and is ignored. Falls back to $fallback when the file cannot be read.
+     */
+    private function pageModified(string $slug, string $fallback): string
+    {
+        foreach ([$this->previewPath, $this->docRoot] as $root) {
+            $path = SiteWorkspace::resolveWithin($root, $slug . '.php');
+            $time = is_file($path) ? filemtime($path) : false;
+            if ($time !== false) return date('Y-m-d', $time);
+        }
+        return $fallback;
+    }
+
     private function loadVerifiedPagesList(): array
     {
         $pages = $this->loadPagesList();
