@@ -22,7 +22,9 @@
     # Block sensitive root files by name
     RewriteRule ^composer\.(json|lock)$ - [F,L]
     RewriteRule ^package(-lock)?\.json$ - [F,L]
-    RewriteRule ^CLAUDE\.md$ - [F,L]
+    RewriteRule ^(CLAUDE|AGENTS|README)\.md$ - [F,L]
+    RewriteRule ^(LICENSE|VERSION|LocalValetDriver\.php|esbuild\.config\.js)$ - [F,L]
+    RewriteRule ^\.claude/ - [F,L]
 
     # Block form definition files (expose spam protection config)
     RewriteRule ^assets/forms/.*\.json$ - [F,L]
