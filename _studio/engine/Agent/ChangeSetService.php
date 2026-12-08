@@ -72,7 +72,7 @@ final class ChangeSetService
                 if ($request->base_draft_version !== $version) throw new OperationException('content_conflict','The draft version changed. Read its current context and prepare again.');
                 $brief = $planner === null ? $this->briefs->get($actor,$request->brief_id) : ['base_draft_version'=>$version,'rules_digest'=>CanonicalJson::digest(['planner'=>'site-'.$purpose.'-v1'])];
                 if ($brief['base_draft_version'] !== $version) throw new OperationException('content_conflict','The authoring brief describes an older draft. Request a fresh brief.');
-                $before = WorkspaceFiles::read($this->workspace);
+                $before = WorkspaceFiles::read($this->workspace,null,$beforeIdentity);
                 $planned = $planner === null ? null : $planner($before);
                 if (isset($planned['asset_references'])) {
                     if ($purpose !== 'assets') throw new \LogicException('Only the asset planner may retain asset references.');
@@ -133,7 +133,11 @@ final class ChangeSetService
                 $stageRoot = $stageParent . '/draft';
                 if (!mkdir($stageRoot . '/assets',0700,true)) throw new OperationException('host_capability_unavailable','Cannot create the private review workspace.');
                 WorkspaceFiles::write($stageRoot,'.htaccess',SiteWorkspace::ACCESS_MARKER . "\nRequire all denied\nDeny from all\n");
-                foreach ($before as $path=>$content) WorkspaceFiles::write($stageRoot,$path,$content);
+                // Bulk media is shared with the staging tree through hardlinks; only text is copied.
+                foreach ($before as $path=>$content) {
+                    if (WorkspaceFiles::isBulk($path) && WorkspaceFiles::link($this->workspace->draftRoot(),$stageRoot,$path)) continue;
+                    WorkspaceFiles::write($stageRoot,$path,$content);
+                }
                 $stagedWorkspace = new SiteWorkspace($this->db,$stageRoot,$this->workspace->publishedRoot(),
                     $stageParent . '/state',$this->workspace->publishedAssetsRoot(),tracksDraftVersion:false);
                 // Dependency injection is mandatory; an older FileManager must
@@ -164,7 +168,7 @@ final class ChangeSetService
                 if (($compiler->compile($stageRoot,$compiledPath,$cssLimit)['ok'] ?? false) !== true) {
                     throw new OperationException('host_capability_unavailable','Tailwind compilation failed. No draft or published files changed.');
                 }
-                $after = WorkspaceFiles::read($stagedWorkspace);
+                $after = WorkspaceFiles::read($stagedWorkspace,['sources'=>$before,'identity'=>$beforeIdentity],$afterIdentity,$reused);
                 foreach ($after as $path=>$content) {
                     if (SitePathPolicy::type($path) !== 'binary') {
                         if (strlen($content) > ChangeSetValidator::MAX_FILE_BYTES) throw new OperationException('size_limit','A retained text file exceeds 1 MiB. Reduce its size before preparing a review.',['path'=>$path]);
@@ -172,8 +176,8 @@ final class ChangeSetService
                     }
                 }
                 $warnings = $validator->dependencies($after,$before);
-                $beforeHashes = WorkspaceFiles::hashes($before);
-                $afterHashes = WorkspaceFiles::hashes($after);
+                $beforeHashes = WorkspaceFiles::treeHashes($this->workspace);
+                $afterHashes = WorkspaceFiles::hashesReusing($after,$beforeHashes,$reused);
                 $changed = []; $derived = []; $transformations = [];
                 foreach (array_unique(array_merge(array_keys($before),array_keys($after))) as $path) {
                     if (($beforeHashes[$path] ?? null) === ($afterHashes[$path] ?? null)) continue;
@@ -187,7 +191,7 @@ final class ChangeSetService
                 if (!$changed && !$projectionChanged && $purpose !== 'files') throw new OperationException('invalid_schema','This change set has no effect on the current draft.');
                 // Recheck the whole source set after compilation, including
                 // legacy/out-of-process edits that did not bump draft_version.
-                if (WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace)) !== $beforeHashes) throw new OperationException('content_conflict','The workspace changed during preparation. Prepare again from the current draft.');
+                if (WorkspaceFiles::treeHashes($this->workspace) !== $beforeHashes) throw new OperationException('content_conflict','The workspace changed during preparation. Prepare again from the current draft.');
                 $manifest = ['format'=>1,'change_set_id'=>$row['id'],'actor_key'=>$actor->identity(),
                     'base_draft_version'=>$version,'brief_id'=>$request->brief_id,
                     'rules_digest'=>$purpose === 'files' ? (new \VoxelSite\AuthoringRules())->external('edit_page')['sha256'] : $brief['rules_digest'],'read_scopes'=>array_values(array_unique($readScopes)),
@@ -218,7 +222,7 @@ final class ChangeSetService
                     $payload['page_changes']=$manifest['page_changes']=$pageChanges;
                 }
                 // Retain originals for the complete review and recovery.
-                $retainedBytes = array_sum(array_map('strlen',$after));
+                $retainedBytes = array_sum(array_map('strlen',array_diff_key($after,$reused)));   // hardlinked files hold no extra bytes
                 foreach ($changed as $file) {
                     if (isset($before[$file['path']])) {
                         if (SitePathPolicy::type($file['path']) !== 'binary' && strlen($before[$file['path']]) > ChangeSetValidator::MAX_FILE_BYTES) {
