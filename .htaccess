@@ -27,6 +27,11 @@
     # ── Redirect /_studio/ requests to Studio entry ──
     # The Studio has its own .htaccess for internal routing
 
+    # ── The 404 page itself answers with status 404 (the error document still renders it) ──
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
+    RewriteCond %{DOCUMENT_ROOT}/404.php -f
+    RewriteRule ^404(\.php)?/?$ - [R=404,L]
+
     # ── Serve existing files and directories directly ──
     RewriteCond %{REQUEST_FILENAME} -f [OR]
     RewriteCond %{REQUEST_FILENAME} -d
