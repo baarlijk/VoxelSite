@@ -211,7 +211,7 @@ class AEOGenerator
         }
 
         // Pages (from page registry, verified to exist on disk)
-        $pages = $this->loadVerifiedPagesList();
+        $pages = $this->loadIndexablePagesList();
         if (!empty($pages)) {
             $lines[] = '## Pages';
             $lines[] = '';
@@ -652,7 +652,7 @@ class AEOGenerator
         }
 
         $baseUrl = rtrim($baseUrl, '/');
-        $pages = $this->loadVerifiedPagesList();
+        $pages = $this->loadIndexablePagesList();
         $now = date('Y-m-d');
 
         $xml  = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
@@ -1672,6 +1672,24 @@ MCP_PHP;
             if ($time !== false) return date('Y-m-d', $time);
         }
         return $fallback;
+    }
+
+    /**
+     * Pages that belong in the sitemap and llms.txt: the verified pages without the 404 page and without pages that ask
+     * search engines to stay away ('noindex' => true in the page's $page array).
+     */
+    private function loadIndexablePagesList(): array
+    {
+        return array_values(array_filter($this->loadVerifiedPagesList(), function ($page) {
+            if ($page['slug'] === '404') return false;
+            foreach ([$this->previewPath, $this->docRoot] as $root) {
+                $path = SiteWorkspace::resolveWithin($root, $page['slug'] . '.php');
+                if (!is_file($path)) continue;
+                $source = (string) @file_get_contents($path, false, null, 0, 8192);
+                return !preg_match('~[\'"]noindex[\'"]\s*=>\s*true~i', $source);
+            }
+            return true;
+        }));
     }
 
     private function loadVerifiedPagesList(): array
