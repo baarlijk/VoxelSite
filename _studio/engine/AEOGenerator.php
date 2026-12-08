@@ -693,7 +693,7 @@ class AEOGenerator
         }
 
         // If no index page was found, add the homepage anyway
-        if (!$homepageAdded) {
+        if (!$homepageAdded && !$this->isNoindexPage('index')) {
             $xml .= '  <url>' . "\n";
             $xml .= '    <loc>' . htmlspecialchars($baseUrl . '/', ENT_XML1, 'UTF-8') . '</loc>' . "\n";
             $xml .= '    <lastmod>' . $now . '</lastmod>' . "\n";
@@ -1692,16 +1692,19 @@ MCP_PHP;
      */
     private function loadIndexablePagesList(): array
     {
-        return array_values(array_filter($this->loadVerifiedPagesList(), function ($page) {
-            if ($page['slug'] === '404') return false;
-            foreach ([$this->previewPath, $this->docRoot] as $root) {
-                $path = SiteWorkspace::resolveWithin($root, $page['slug'] . '.php');
-                if (!is_file($path)) continue;
-                $source = (string) @file_get_contents($path, false, null, 0, 8192);
-                return !preg_match('~[\'"]noindex[\'"]\s*=>\s*true~i', $source);
-            }
-            return true;
-        }));
+        return array_values(array_filter($this->loadVerifiedPagesList(),
+            fn ($page) => $page['slug'] !== '404' && !$this->isNoindexPage($page['slug'])));
+    }
+
+    private function isNoindexPage(string $slug): bool
+    {
+        foreach ([$this->previewPath, $this->docRoot] as $root) {
+            $path = SiteWorkspace::resolveWithin($root, $slug . '.php');
+            if (!is_file($path)) continue;
+            $source = (string) @file_get_contents($path, false, null, 0, 8192);
+            return (bool) preg_match('~[\'"]noindex[\'"]\s*=>\s*true~i', $source);
+        }
+        return false;
     }
 
     private function loadVerifiedPagesList(): array

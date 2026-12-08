@@ -84,6 +84,11 @@ file_put_contents($root . '/site/hidden-tool.php', "<?php \$page = ['title' => '
 (new DirectBuild($db, $workspace))->run();
 $sitemap = (string) file_get_contents($root . '/site/sitemap.xml'); $llms = (string) file_get_contents($root . '/site/llms.txt');
 modeCheck(!str_contains($sitemap, '/404<') && !str_contains($sitemap, '/hidden-tool<') && !str_contains($llms, '/hidden-tool)'), 'The 404 page and noindex pages stay out of the sitemap and llms.txt');
+$index = (string) file_get_contents($root . '/site/index.php');
+file_put_contents($root . '/site/index.php', "<?php \$page = ['title' => 'Home', 'noindex' => true]; ?>\n" . $index);
+(new DirectBuild($db, $workspace))->run();
+modeCheck(!str_contains((string) file_get_contents($root . '/site/sitemap.xml'), '<loc>https://fixture.invalid/</loc>'), 'A noindex home page stays out of the sitemap');
+file_put_contents($root . '/site/index.php', $index);
 unlink($root . '/site/404.php'); unlink($root . '/site/hidden-tool.php');
 (new DirectBuild($db, $workspace))->run();
 rename($root . '/site/assets/data/site.json', $root . '/site/assets/data/site.json.off');
