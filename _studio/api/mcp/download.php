@@ -10,7 +10,7 @@ require_once dirname(__DIR__,2).'/engine/Agent/ProviderCallPolicy.php';
         $settings=new \VoxelSite\Settings($db);
         if(!\VoxelSite\Agent\ConnectionService::enabled($settings,$config))throw new \RuntimeException('Export downloads unavailable.');
         $base=(string)$settings->get('workspace_base_url',$settings->get('site_url',''));
-        $store=new \VoxelSite\Agent\DownloadGrantStore($db,$policy,$workspace,dirname($workspace->draftRoot()).'/data/agent/exports');
+        $store=new \VoxelSite\Agent\DownloadGrantStore($db,$policy,$workspace,$workspace->studioRoot().'/data/agent/exports');
         $headers=[];foreach($_SERVER as $key=>$value)if(str_starts_with($key,'HTTP_'))$headers[str_replace('_','-',substr($key,5))]=$value;
         foreach(['CONTENT_TYPE'=>'Content-Type','CONTENT_LENGTH'=>'Content-Length'] as $key=>$name)if(isset($_SERVER[$key]))$headers[$name]=$_SERVER[$key];
         $stream=fopen('php://input','rb');$body=$stream?stream_get_contents($stream,257):'';if($stream)fclose($stream);

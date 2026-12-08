@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VoxelSite\Agent;
-use VoxelSite\{Database, FileManager, SiteMutationLock, SiteWorkspace, TailwindCompiler};
+use VoxelSite\{Capacity, Database, FileManager, SiteMutationLock, SiteWorkspace, TailwindCompiler};
 
 /** Stage all transformations and derived files before sealing the review digest. */
 final class ChangeSetService
@@ -72,7 +72,9 @@ final class ChangeSetService
                 if ($request->base_draft_version !== $version) throw new OperationException('content_conflict','The draft version changed. Read its current context and prepare again.');
                 $brief = $planner === null ? $this->briefs->get($actor,$request->brief_id) : ['base_draft_version'=>$version,'rules_digest'=>CanonicalJson::digest(['planner'=>'site-'.$purpose.'-v1'])];
                 if ($brief['base_draft_version'] !== $version) throw new OperationException('content_conflict','The authoring brief describes an older draft. Request a fresh brief.');
-                $before = WorkspaceFiles::read($this->workspace,null,$beforeIdentity);
+                // Media is not read into memory: it is hashed from disk and shared by hardlink. The few media files an operation
+                // replaces, moves or deletes are loaded below, once the operations are known.
+                $before = WorkspaceFiles::read($this->workspace,null,$beforeIdentity,$unusedReused,Capacity::OFF);
                 $planned = $planner === null ? null : $planner($before);
                 if (isset($planned['asset_references'])) {
                     if ($purpose !== 'assets') throw new \LogicException('Only the asset planner may retain asset references.');
@@ -88,12 +90,14 @@ final class ChangeSetService
                         $readScopes[]='forms:read';
                     }
                 }
+                $operationMedia = [];
                 foreach ($requestedOperations as $requestedOperation) {
                     if ($purpose==='forms' && SitePathPolicy::type($requestedOperation->path)!=='forms') {
                         throw new \LogicException('The form planner can change form schemas only.');
                     }
                     $path = SitePathPolicy::canonical($requestedOperation->path,!($purpose === 'structure' && SitePathPolicy::type($requestedOperation->path) === 'seo'));
                     $type = SitePathPolicy::type($path);
+                    if (WorkspaceFiles::isBulk($path)) $operationMedia[] = $path;
                     if ($type === 'forms') {
                         $this->policy->require($actor,['forms:read','forms:write']);
                         $readScopes[] = 'forms:read';
@@ -115,6 +119,7 @@ final class ChangeSetService
                 $projectionChanged = isset($planned['projection']) && CanonicalJson::digest($planned['projection']['before']) !== CanonicalJson::digest($planned['projection']['after']);
                 if($purpose==='structure'&&$requestedOperations===[]&&!$projectionChanged)
                     throw new OperationException('invalid_schema','This page change has no effect on the current draft.');
+                if (Capacity::OFF) WorkspaceFiles::load($this->workspace,$before,$operationMedia);
                 $resolved = $requestedOperations === [] && (($purpose === 'files' && $request->intent->action === 'compile') || ($purpose === 'structure' && $projectionChanged))
                     ? [] : $validator->resolve($requestedOperations,$before,$assetReader,$purpose === 'structure');
                 $proposed = $before;
@@ -123,18 +128,29 @@ final class ChangeSetService
                     else $proposed[$path] = $operation['content'];
                 }
                 if (count($proposed) > WorkspaceFiles::MAX_FILES || array_sum(array_map('strlen',$proposed)) > WorkspaceFiles::MAX_BYTES) {
-                    throw new OperationException('size_limit','The proposed draft exceeds 500 files or 32 MiB. Reduce the change before preparing it.');
+                    throw new OperationException('size_limit',Capacity::OFF
+                        ? 'The proposed draft is larger than this host can hold in memory for one preparation. Raise memory_limit for the site or reduce the change.'
+                        : 'The proposed draft exceeds 500 files or 32 MiB. Reduce the change before preparing it.');
                 }
+                Capacity::requireMemory(array_sum(array_map('strlen',$proposed)),1.5,'Preparing this change');
+                $textBytes = 0;
+                foreach ($proposed as $proposedPath=>$proposedContent) if (!WorkspaceFiles::isBulk($proposedPath)) $textBytes += strlen($proposedContent);
                 unset($proposed);
                 // Retry removes both original and proposed leftovers but keeps the
                 // same reservation continuously accounted throughout this attempt.
                 $this->store->discardIncomplete($actor,$row['id'],false);
                 $stageParent = $this->store->stagingRoot($row['id'],true);
+                Capacity::requireDisk($stageParent,0,'this review (staged text and the retained originals)',2 * $textBytes);
                 $stageRoot = $stageParent . '/draft';
                 if (!mkdir($stageRoot . '/assets',0700,true)) throw new OperationException('host_capability_unavailable','Cannot create the private review workspace.');
                 WorkspaceFiles::write($stageRoot,'.htaccess',SiteWorkspace::ACCESS_MARKER . "\nRequire all denied\nDeny from all\n");
                 // Bulk media is shared with the staging tree through hardlinks; only text is copied.
                 foreach ($before as $path=>$content) {
+                    if (Capacity::OFF && WorkspaceFiles::isBulk($path)) {
+                        // A hardlink when the host allows, else a streamed copy: the bytes never pass through PHP memory.
+                        if (!WorkspaceFiles::link($this->workspace->draftRoot(),$stageRoot,$path)) WorkspaceFiles::copyFile($this->workspace->draftRoot(),$stageRoot,$path);
+                        continue;
+                    }
                     if (WorkspaceFiles::isBulk($path) && WorkspaceFiles::link($this->workspace->draftRoot(),$stageRoot,$path)) continue;
                     WorkspaceFiles::write($stageRoot,$path,$content);
                 }
@@ -168,7 +184,9 @@ final class ChangeSetService
                 if (($compiler->compile($stageRoot,$compiledPath,$cssLimit)['ok'] ?? false) !== true) {
                     throw new OperationException('host_capability_unavailable','Tailwind compilation failed. No draft or published files changed.');
                 }
-                $after = WorkspaceFiles::read($stagedWorkspace,['sources'=>$before,'identity'=>$beforeIdentity],$afterIdentity,$reused);
+                $changedMedia = [];
+                foreach ($resolved as $resolvedPath=>$resolvedOperation) if ($resolvedOperation['content'] !== null && WorkspaceFiles::isBulk($resolvedPath)) $changedMedia[] = $resolvedPath;
+                $after = WorkspaceFiles::read($stagedWorkspace,['sources'=>$before,'identity'=>$beforeIdentity],$afterIdentity,$reused,Capacity::OFF ? $changedMedia : false);
                 foreach ($after as $path=>$content) {
                     if (SitePathPolicy::type($path) !== 'binary') {
                         if (strlen($content) > ChangeSetValidator::MAX_FILE_BYTES) throw new OperationException('size_limit','A retained text file exceeds 1 MiB. Reduce its size before preparing a review.',['path'=>$path]);
@@ -177,14 +195,16 @@ final class ChangeSetService
                 }
                 $warnings = $validator->dependencies($after,$before);
                 $beforeHashes = WorkspaceFiles::treeHashes($this->workspace);
+                // Nothing but an operation changes media, so media an operation did not touch has the hash it had before.
+                if (Capacity::OFF) foreach ($after as $afterPath=>$unusedContent) if (WorkspaceFiles::isBulk($afterPath) && !isset($resolved[$afterPath]) && isset($beforeHashes[$afterPath])) $reused[$afterPath] = true;
                 $afterHashes = WorkspaceFiles::hashesReusing($after,$beforeHashes,$reused);
                 $changed = []; $derived = []; $transformations = [];
                 foreach (array_unique(array_merge(array_keys($before),array_keys($after))) as $path) {
                     if (($beforeHashes[$path] ?? null) === ($afterHashes[$path] ?? null)) continue;
                     $changed[] = ['path'=>$path,'effect'=>!isset($before[$path]) ? 'create' : (!isset($after[$path]) ? 'delete':'replace'),
                         'before_hash'=>$beforeHashes[$path] ?? null,'after_hash'=>$afterHashes[$path] ?? null,
-                        'before_bytes'=>isset($before[$path]) ? strlen($before[$path]):0,
-                        'after_bytes'=>isset($after[$path]) ? strlen($after[$path]):0];
+                        'before_bytes'=>isset($before[$path]) ? ($beforeIdentity[$path][2] ?? strlen($before[$path])):0,
+                        'after_bytes'=>isset($after[$path]) ? ($afterIdentity[$path][2] ?? strlen($after[$path])):0];
                     if (!isset($resolved[$path])) $derived[] = $path;
                     elseif (($afterHashes[$path] ?? null) !== $resolved[$path]['proposed_hash']) $transformations[] = $path;
                 }
@@ -330,9 +350,12 @@ final class ChangeSetService
                 if (is_dir($path)) { $walk($path); continue; }
                 if ($relative === '.htaccess') continue;
                 if (!is_file($path)) throw new OperationException('invalid_path','Staging contains an unsupported filesystem entry.');
-                $bytes+=filesize($path);
+                // Without fixed limits only what is held in memory counts; hardlinked media costs neither memory nor disk.
+                if (!(Capacity::OFF && WorkspaceFiles::isBulk($relative))) $bytes+=filesize($path);
                 if (++$files > WorkspaceFiles::MAX_FILES || $bytes > WorkspaceFiles::MAX_BYTES) {
-                    throw new OperationException('size_limit','Generated staging exceeds 500 files or 32 MiB. Split the change into smaller preparations.');
+                    throw new OperationException('size_limit',Capacity::OFF
+                        ? 'The staged review is larger than this host can hold in memory. Raise memory_limit for the site or split the change.'
+                        : 'Generated staging exceeds 500 files or 32 MiB. Split the change into smaller preparations.');
                 }
             }
         };

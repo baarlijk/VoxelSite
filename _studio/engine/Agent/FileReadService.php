@@ -2,13 +2,13 @@
 declare(strict_types=1);
 namespace VoxelSite\Agent;
 
-use VoxelSite\{Database, SiteWorkspace};
+use VoxelSite\{Capacity, Database, SiteWorkspace};
 
 /** Pure, bounded inspection of managed sources; never syncs projections or recovers jobs. */
 final class FileReadService
 {
-    public const MAX_FILES = 2000;
-    public const MAX_SCAN_BYTES = 33554432;
+    public const MAX_FILES = Capacity::OFF ? Capacity::FILES : 2000;
+    public const MAX_SCAN_BYTES = Capacity::OFF ? Capacity::BYTES : 33554432;
     public const MAX_READ_BYTES = 65536;
     public const MAX_SEARCH_OFFSET = 10000;
 

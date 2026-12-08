@@ -257,14 +257,14 @@ final class SiteStructureService
     {
         $this->policy->require($actor,['site:read','files:read']);$this->workspace->assertReady();
         if ($this->workspace->status()['reservation_operation_id']!==null) throw new OperationException('operation_pending','Finish or recover the current operation before inspecting the graph.');
-        $draft='draft:'.$this->workspace->status()['draft_version'];$sources=WorkspaceFiles::read($this->workspace);$version=$this->inspectionDigest($sources);
+        $draft='draft:'.$this->workspace->status()['draft_version'];$sources=WorkspaceFiles::read($this->workspace,null,$unusedIdentity,$unusedReused,\VoxelSite\Capacity::OFF);$version=$this->inspectionDigest($sources);
         $snapshotFiles=$this->snapshotFiles($sources);
         $graph=(new SiteGraphIndexer($this->db,$snapshotFiles,false))->buildGraph();$this->assertInspection($version,$draft);
         return [$graph,$version,$draft,$snapshotFiles];
     }
     private function inspectionDigest(?array $sources=null): string
     {
-        $sources??=WorkspaceFiles::read($this->workspace);
+        $sources??=WorkspaceFiles::read($this->workspace,null,$unusedIdentity,$unusedReused,\VoxelSite\Capacity::OFF);
         $sources=array_filter($sources,static fn($path)=>in_array(SitePathPolicy::type($path),['page','partial','css','js'],true),ARRAY_FILTER_USE_KEY);
         return CanonicalJson::digest(['files'=>WorkspaceFiles::hashes($sources),'pages'=>$this->db->query('SELECT * FROM pages ORDER BY id')]);
     }

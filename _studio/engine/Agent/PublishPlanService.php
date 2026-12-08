@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VoxelSite\Agent;
-use VoxelSite\{AEOGenerator, ActionManager, Database, FileManager, Settings, SiteMutationLock, SiteWorkspace, TailwindCompiler};
+use VoxelSite\{AEOGenerator, ActionManager, Capacity, Database, FileManager, Settings, SiteMutationLock, SiteWorkspace, TailwindCompiler};
 
 /** No generators run after sealing. Publication only installs retained bytes. */
 final class PublishPlanService
@@ -10,8 +10,8 @@ final class PublishPlanService
     private OperationRunner $runner;
     private string $actionsDir;
     private string $legacyManifest;
-    public const MAX_FILES=700;
-    public const MAX_BYTES=41943040;
+    public const MAX_FILES=Capacity::OFF ? Capacity::FILES : 700;
+    public const MAX_BYTES=Capacity::OFF ? Capacity::BYTES : 41943040;
 
     public function __construct(private Database $db,private ActorPolicy $policy,private SiteWorkspace $workspace,
         private ReleaseStore $releases,private OperationStore $operations,
@@ -19,7 +19,7 @@ final class PublishPlanService
         private ?\Closure $testHook=null)
     {
         if ($filesPerStep<1 || $filesPerStep>100) throw new \InvalidArgumentException('Invalid publish checkpoint budget.');
-        $dataRoot=dirname($workspace->draftRoot()).'/data';
+        $dataRoot=$workspace->studioRoot().'/data';
         $this->actionsDir=$actionsDir??$dataRoot.'/actions';
         $this->legacyManifest=$legacyManifest??$dataRoot.'/published-manifest.json';
         $this->runner=new OperationRunner($db,$policy,$operations,$workspace->mutationLockPath());
@@ -73,6 +73,7 @@ final class PublishPlanService
 
     public function prepare(OperationActor $actor,\stdClass $input):array
     {
+        \VoxelSite\SiteMode::requireStudio('Publishing a prepared release');
         return ProviderCallPolicy::runExternal(function() use($actor,$input):array {
             $this->policy->require($actor,['publish:write','files:read','assets:read','forms:read']);
             JsonSchema::validate($input,self::inputSchema('prepare'));
@@ -82,21 +83,29 @@ final class PublishPlanService
             if ($row['status']!=='preparing') return $row['payload'];
             $state=$this->workspace->status();
             if ($input->base_draft_version!=='draft:'.$state['draft_version']) throw new OperationException('content_conflict','The draft version changed. Prepare a new publish review.');
-            $source=WorkspaceFiles::read($this->workspace);
+            // Media is not read into memory: it is shared with the candidate by hardlink and identified by its cached hash.
+            $source=WorkspaceFiles::read($this->workspace,null,$sourceIdentity,$sourceReused,Capacity::OFF);
             if (!isset($source['index.php'])) throw new OperationException('invalid_schema','Create a homepage before publishing.');
+            $sourceBytes=array_sum(array_map('strlen',$source));
+            Capacity::requireMemory($sourceBytes,10,'Preparing this release');
             $this->releases->resetIncomplete($actor,$row['id']);
             $root=$this->releases->stage($row['id'],true);
+            Capacity::requireDisk($root,0,'this release review (candidate and recovery copy)',2*$sourceBytes);
             $candidate=$root.'/candidate';
             if (!mkdir($candidate.'/assets',0700,true)) throw new OperationException('host_capability_unavailable','Cannot create the publish candidate.');
             WorkspaceFiles::write($candidate,'.htaccess',SiteWorkspace::ACCESS_MARKER."\nRequire all denied\nDeny from all\n");
             // Keep private context in the source seal, but never feed it into
             // generated public output or retain it in the publish candidate.
-            foreach($source as $path=>$content) if(!in_array($path,self::AUTHORING_ONLY,true)) WorkspaceFiles::write($candidate,$path,$content);
+            foreach($source as $path=>$content) if(!in_array($path,self::AUTHORING_ONLY,true)) {
+                if(self::streams($path)) WorkspaceFiles::shareFile(SiteWorkspace::resolveWithin($this->workspace->draftRoot(),$path),$candidate,$path);
+                else WorkspaceFiles::write($candidate,$path,$content);
+            }
             $configuration=$this->configuration();
             foreach($configuration['actions'] as $path=>$content) WorkspaceFiles::write($root.'/actions-input',$path,$content);
             $generated=$this->generate($candidate,$root);
             $after=$this->candidate($candidate);
-            $sourceHashes=WorkspaceFiles::hashes($source);
+            $sourceHashes=WorkspaceFiles::treeHashes($this->workspace);
+            $afterHashes=$this->candidateHashes($after,$candidate);
             $migrationHashes=[];
             $managed=$this->managed($state['release_id'],$migrationHashes);
             $this->hook('legacy_provenance_loaded',$row);
@@ -109,21 +118,24 @@ final class PublishPlanService
                 $absolute=$this->workspace->resolvePublished($path,true);
                 // Refuse before reading or retaining an original that would
                 // exceed the reservation; final accounting alone is too late.
-                $content=$this->readLive($absolute,2*self::MAX_BYTES-$bytes);
-                if (($content!==null && !array_key_exists($path,$managed))
-                    || (isset($migrationHashes[$path]) && ($content===null || hash('sha256',$content)!==$migrationHashes[$path]))) {
+                // A live media file is retained by hardlink and hashed from disk; text is read, as before.
+                $media=self::streams($path);
+                $content=$media?null:$this->readLive($absolute,2*self::MAX_BYTES-$bytes);
+                $liveHash=$media?$this->hash($absolute):($content===null?null:hash('sha256',$content));
+                if (($liveHash!==null && !array_key_exists($path,$managed))
+                    || (isset($migrationHashes[$path]) && ($liveHash===null || $liveHash!==$migrationHashes[$path]))) {
                     $conflicts[]=$path;continue;
                 }
-                $before[$path]=$content===null?null:hash('sha256',$content);
-                if ($content!==null) {WorkspaceFiles::write($root.'/before',$path,$content);$bytes+=strlen($content);}
-                $afterHash=isset($after[$path])?hash('sha256',$after[$path]):null;
+                $before[$path]=$liveHash;
+                if ($media) {if($liveHash!==null)WorkspaceFiles::shareFile($absolute,$root.'/before',$path);}
+                elseif ($content!==null) {WorkspaceFiles::write($root.'/before',$path,$content);$bytes+=strlen($content);}
+                $afterHash=$afterHashes[$path]??null;
                 if ($before[$path]!==$afterHash) $effects[]=['path'=>$path,'action'=>$afterHash===null?'delete':'write',
-                    'before_hash'=>$before[$path],'after_hash'=>$afterHash,'bytes'=>isset($after[$path])?strlen($after[$path]):0,
+                    'before_hash'=>$before[$path],'after_hash'=>$afterHash,'bytes'=>isset($after[$path])?(self::streams($path)?(int)filesize($candidate.'/'.$path):strlen($after[$path])):0,
                     'generated'=>isset($after[$path]) && ($sourceHashes[in_array($path,['robots.txt','llms.txt'],true) && isset($sourceHashes['_root/'.$path])?'_root/'.$path:$path]??null)!==$afterHash];
             }
             if ($conflicts) throw new OperationException('ownership_conflict','Existing live paths have no managed-release provenance. Review ownership in Studio before publishing.',['paths'=>$conflicts]);
             if ($bytes>2*self::MAX_BYTES) throw new OperationException('size_limit','The candidate and live recovery snapshot exceed the supported publish budget.');
-            $afterHashes=WorkspaceFiles::hashes($after);
             $manifest=['format'=>1,'plan_id'=>$row['id'],'draft_version'=>(int)$state['draft_version'],
                 'source_hashes'=>$sourceHashes,'configuration_digest'=>CanonicalJson::digest($configuration),
                 'action_digest'=>CanonicalJson::digest($configuration['actions']),
@@ -152,6 +164,7 @@ final class PublishPlanService
 
     public function publish(OperationActor $actor,\stdClass $input):array
     {
+        \VoxelSite\SiteMode::requireStudio('Publishing a prepared release');
         JsonSchema::validate($input,self::inputSchema('publish'));
         return $this->runner->start($actor,$input->operation_id,'publish.apply',
             (object)['plan_id'=>$input->plan_id,'digest'=>$input->digest],
@@ -184,7 +197,7 @@ final class PublishPlanService
         $this->verifyRetained($root,$manifest);
         $state=$this->workspace->status();
         if ($state['draft_version']!==$manifest['draft_version'] || $state['release_id']!==$manifest['before_release_id']
-            || WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace))!==$manifest['source_hashes']
+            || WorkspaceFiles::treeHashes($this->workspace)!==$manifest['source_hashes']
             || CanonicalJson::digest($this->configuration())!==$manifest['configuration_digest']) {
             throw new OperationException('content_conflict','The draft, publication configuration or release changed after review.');
         }
@@ -209,9 +222,15 @@ final class PublishPlanService
             if ($entry['after_hash']===null) {
                 if (is_file($target) && !unlink($target)) throw new OperationException('host_capability_unavailable','Cannot remove a managed live file.',['path'=>$path]);
             } else {
-                $content=$this->readLive(SiteWorkspace::resolveWithin($root.'/candidate',$path));
-                if ($content===null || hash('sha256',$content)!==$entry['after_hash']) throw new OperationException('content_conflict','The reviewed candidate bytes changed.');
-                $this->writeLive($target,$content);
+                $candidateFile=SiteWorkspace::resolveWithin($root.'/candidate',$path);
+                if (self::streams($path)) {
+                    if ($this->hash($candidateFile)!==$entry['after_hash']) throw new OperationException('content_conflict','The reviewed candidate bytes changed.');
+                    $this->installLive($target,$candidateFile);
+                } else {
+                    $content=$this->readLive($candidateFile);
+                    if ($content===null || hash('sha256',$content)!==$entry['after_hash']) throw new OperationException('content_conflict','The reviewed candidate bytes changed.');
+                    $this->writeLive($target,$content);
+                }
             }
             if ($this->hash($target)!==$entry['after_hash']) throw new OperationException('host_capability_unavailable','A live replacement failed verification.',['path'=>$path]);
             if (function_exists('opcache_invalidate')) @opcache_invalidate($target,true);
@@ -247,6 +266,9 @@ final class PublishPlanService
         $this->hook('after_commit',$operation);
         return ['committed'=>true];
     }
+
+    /** The derived files of a site (CSS, sitemap, robots, llms.txt, mcp.php, shipped scripts, action files) made inside $candidate. */
+    public function generateDerived(string $candidate,string $root):array {return $this->generate($candidate,$root);}
 
     private function generate(string $candidate,string $root):array
     {
@@ -341,7 +363,7 @@ final class PublishPlanService
         if (($manifest=$this->releases->managed($release))!==null) return $manifest;
         $managed=\VoxelSite\ShippedSiteProvenance::verified($this->db,$this->workspace);
         if (is_file($this->legacyManifest)) {
-            if (is_link($this->legacyManifest) || filesize($this->legacyManifest)>1048576) throw new OperationException('invalid_path','The legacy publication manifest is unsafe.');
+            if (is_link($this->legacyManifest) || filesize($this->legacyManifest)>(\VoxelSite\Capacity::OFF?268435456:1048576)) throw new OperationException('invalid_path','The legacy publication manifest is unsafe.');
             $legacy=json_decode((string)file_get_contents($this->legacyManifest),true,64,JSON_THROW_ON_ERROR);
             if(!is_array($legacy) || !is_array($legacy['files']??[]) || !array_is_list($legacy['files']??[])
                 || !is_array($legacy['asset_hashes']??[]))throw new OperationException('invalid_schema','The legacy ownership manifest is invalid.');
@@ -387,7 +409,9 @@ final class PublishPlanService
                 if (is_dir($full)) {if(substr_count($path,'/')>10)throw new OperationException('size_limit','Candidate nesting exceeds its budget.');$walk($full,$path.'/');continue;}
                 if($path==='.htaccess'||in_array($path,self::AUTHORING_ONLY,true))continue;
                 self::destination($path);
-                if(!is_file($full) || count($out)>=self::MAX_FILES || ($total+=filesize($full))>self::MAX_BYTES) throw new OperationException('size_limit','The candidate exceeds 700 files or 40 MiB.');
+                $media=self::streams($path);
+                if(!is_file($full) || count($out)>=self::MAX_FILES || ($total+=$media?0:filesize($full))>self::MAX_BYTES) throw new OperationException('size_limit',\VoxelSite\Capacity::OFF?'The candidate is larger than this host can hold in memory.':'The candidate exceeds 700 files or 40 MiB.');
+                if($media){$out[$path]='';continue;}
                 $content=file_get_contents($full,false,null,0,filesize($full)+1);
                 if($content===false || strlen($content)!==filesize($full)) throw new OperationException('content_conflict','Candidate bytes changed during inventory.');
                 $out[$path]=$content;
@@ -442,9 +466,14 @@ final class PublishPlanService
                     if(is_file($target) && !unlink($target))throw new \RuntimeException('Cannot remove a partial release file.');
                 } else {
                     $source=SiteWorkspace::resolveWithin($root.'/before',$path);
-                    $content=$this->readLive($source);
-                    if($content===null || hash('sha256',$content)!==$entry['before_hash'])throw new \RuntimeException('Original bytes are unavailable.');
-                    $this->writeLive($target,$content);
+                    if(self::streams($path)) {
+                        if($this->hash($source)!==$entry['before_hash'])throw new \RuntimeException('Original bytes are unavailable.');
+                        $this->installLive($target,$source);
+                    } else {
+                        $content=$this->readLive($source);
+                        if($content===null || hash('sha256',$content)!==$entry['before_hash'])throw new \RuntimeException('Original bytes are unavailable.');
+                        $this->writeLive($target,$content);
+                    }
                 }
                 if($this->hash($target)!==$entry['before_hash'])throw new \RuntimeException('Restore verification failed.');
                 if(function_exists('opcache_invalidate'))@opcache_invalidate($target,true);
@@ -474,10 +503,30 @@ final class PublishPlanService
         }
         return $content;
     }
+    /** Without fixed limits media is streamed and hashed from disk; with the shipped limits it is read as before. */
+    private static function streams(string $path):bool {return Capacity::OFF && WorkspaceFiles::isBulk($path);}
     private function hash(string $path):?string
     {
-        $content=$this->readLive($path);
-        return $content===null?null:hash('sha256',$content);
+        if(!Capacity::OFF){$content=$this->readLive($path);return $content===null?null:hash('sha256',$content);}
+        // Hashed from disk, never by reading the file into memory; large files are remembered by their stat.
+        return FileHash::of($path,$this->workspace->studioRoot().'/data/hash-cache-live.json');
+    }
+    /** Hashes of a candidate read: text from its bytes, media from disk. */
+    private function candidateHashes(array $after,string $candidate):array
+    {
+        $hashes=[];
+        foreach($after as $path=>$content) $hashes[$path]=self::streams($path)?FileHash::of($candidate.'/'.$path,WorkspaceFiles::cacheFile($this->workspace)):hash('sha256',$content);
+        ksort($hashes,SORT_STRING);return $hashes;
+    }
+    /** Replace a live file with another file's bytes, streamed, through a temporary file in the same folder. */
+    private function installLive(string $target,string $source):void
+    {
+        if(!is_dir(dirname($target)) && !mkdir(dirname($target),0755,true))throw new OperationException('host_capability_unavailable','Cannot create a live directory.');
+        $tmp=tempnam(dirname($target),'.publish-');
+        if($tmp===false)throw new OperationException('host_capability_unavailable','Cannot stage a live replacement.');
+        try {
+            if(!copy($source,$tmp) || !chmod($tmp,0644) || !rename($tmp,$target))throw new OperationException('host_capability_unavailable','Cannot install a live replacement.');
+        }finally{if(is_file($tmp))unlink($tmp);}
     }
     private function writeLive(string $path,string $content):void
     {

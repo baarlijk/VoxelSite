@@ -13,7 +13,7 @@ final class DesignManager
     {
         $this->db = $db ?? Database::getInstance();
         $this->workspace = $workspace ?? new SiteWorkspace($this->db);
-        $this->designsDir = $designsDir ?? dirname($this->workspace->draftRoot()) . '/data/designs';
+        $this->designsDir = $designsDir ?? $this->workspace->studioRoot() . '/data/designs';
         if (!str_starts_with($this->designsDir, '/') || is_link($this->designsDir)) throw new \InvalidArgumentException('Trusted private design storage is required.');
     }
     public function root(): string { return $this->designsDir; }

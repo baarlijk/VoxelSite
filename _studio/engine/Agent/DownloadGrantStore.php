@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace VoxelSite\Agent;
-use VoxelSite\{Database,SiteWorkspace};
+use VoxelSite\{Capacity, Database,SiteWorkspace};
 
 /** Private immutable archives; authority is checked again at every read and download. */
 final class DownloadGrantStore
@@ -9,8 +9,8 @@ final class DownloadGrantStore
     public const TTL=1800;
     public const GRANT_TTL=120;
     public const MAX_ARCHIVE_BYTES=42991616;
-    public const RESERVATION_BYTES=134217728;
-    public const MAX_STORAGE_BYTES=536870912;
+    public const RESERVATION_BYTES=Capacity::OFF?Capacity::INITIAL_RESERVATION:134217728;
+    public const MAX_STORAGE_BYTES=Capacity::OFF?\PHP_INT_MAX:536870912;
     public const SCOPES=['export:read','files:read','assets:read','forms:read'];
 
     public function __construct(private Database $db,private ActorPolicy $policy,private SiteWorkspace $workspace,private string $root)
@@ -63,7 +63,7 @@ final class DownloadGrantStore
             if(!is_file($access))WorkspaceFiles::write($this->root,'.htaccess',"Require all denied\nDeny from all\n");
             $rules=file_get_contents($access,false,null,0,4097);
             if($rules===false || strlen($rules)>4096 || !str_contains($rules,'Require all denied') || !str_contains($rules,'Deny from all'))throw new OperationException('host_capability_unavailable','Private export storage needs access protection.');
-            if(($free=disk_free_space($this->root))===false || $free<self::RESERVATION_BYTES)throw new OperationException('host_capability_unavailable','Insufficient disk space for bounded export staging.');
+            Capacity::requireDisk($this->root,self::RESERVATION_BYTES,'export staging');
         }
         if(!is_dir($path))throw new OperationException('content_conflict','The retained export archive is missing.');
         return $path;
@@ -75,7 +75,7 @@ final class DownloadGrantStore
         $digest=CanonicalJson::digest($manifest);$payload['digest']=$digest;
         $manifestJson=CanonicalJson::encode($manifest);$payloadJson=CanonicalJson::encode($payload);
         $bytes+=strlen($manifestJson)+strlen($payloadJson);
-        if($bytes>self::RESERVATION_BYTES)throw new OperationException('size_limit','Export staging exceeds its reserved size.');
+        if(!Capacity::OFF && $bytes>self::RESERVATION_BYTES)throw new OperationException('size_limit','Export staging exceeds its reserved size.');
         if($this->db->update('agent_exports',['status'=>'ready','manifest_json'=>$manifestJson,'payload_json'=>$payloadJson,
             'digest'=>$digest,'staged_bytes'=>$bytes],"id = ? AND actor_key = ? AND status = 'preparing'",[$id,$actor->identity()])!==1)throw new OperationException('content_conflict','This export has already been sealed.');
         return $this->get($actor,$id);

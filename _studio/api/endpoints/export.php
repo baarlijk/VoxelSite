@@ -12,7 +12,7 @@ ProviderCallPolicy::runExternal(static function():void {
         $db=Database::getInstance();$workspace=new SiteWorkspace($db);$policy=new ActorPolicy($db);
         $actor=new OperationActor('user',(int)($_REQUEST['_user']['id']??0),null,[],'forbidden',null);
         $policy->require($actor,DownloadGrantStore::SCOPES);
-        $data=dirname($workspace->draftRoot()).'/data';$store=new DownloadGrantStore($db,$policy,$workspace,$data.'/agent/exports');
+        $data=$workspace->studioRoot().'/data';$store=new DownloadGrantStore($db,$policy,$workspace,$data.'/agent/exports');
         $publish=new PublishPlanService($db,$policy,$workspace,new ReleaseStore($db,$policy,$data.'/agent/releases'),
             new OperationStore($db,$policy,$workspace->mutationLockPath()),$data.'/actions',$data.'/published-manifest.json');
         $service=new ExportService($db,$policy,$workspace,$store,$publish);

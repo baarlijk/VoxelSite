@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 /** Isolated archive retention, recovery protection and real public endpoint failures. */
+// This test exercises the fixed size limits, so it runs with the shipped numbers (see engine/Capacity.php).
+putenv('VS_SITE_LIMITS=legacy');
 require dirname(__DIR__) . '/engine/bootstrap.php';
 
 use VoxelSite\Database;

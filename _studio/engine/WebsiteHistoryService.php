@@ -16,7 +16,7 @@ final class WebsiteHistoryService
 
     public function __construct(private Database $db, private SiteWorkspace $workspace, ?string $privateRoot = null)
     {
-        $data = dirname($workspace->draftRoot()) . '/data';
+        $data = $workspace->studioRoot() . '/data';
         $privateRoot ??= $data . '/agent';
         $this->policy = new ActorPolicy($db);
         $this->operations = new OperationStore($db, $this->policy, $workspace->mutationLockPath());

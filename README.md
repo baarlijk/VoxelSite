@@ -158,6 +158,51 @@ Use **Studio → Settings → Updates** to stage an upgrade ZIP or, on supported
 For an existing site, choose **`voxelsite-v1.33.0-upgrade.zip`**. The fresh-install ZIP contains a default homepage and hosting files; it is not an in-place upgrade archive. Both update paths protect the private workspace, database, configuration, uploads, website files and recovery records. Git staging requires supported host capabilities; ZIP updates require no shell access. See the [Updating guide](https://voxelsite.com/docs/getting-started/updating).
 ---
 
+## Site modes: plain PHP or Studio
+
+Most sites are never edited by their owner. For those, the Studio's transactional layer (a private draft, reviewed change sets, history, publish recovery, rollback) is overhead: it hashes, copies and retains the site on every change. So a site runs in one of two modes, chosen per site.
+
+| | `direct` | `studio` |
+|---|---|---|
+| What the site is | Plain PHP files in the site folder. That folder is the only copy. | A live folder plus a private draft. Edits go to the draft and are published as reviewed releases. |
+| Editing | The editor (and FTP, git, rsync, an agent) writes straight into the site folder. Edits are live at once. | The editor and the AI tools write to the private draft. Nothing is live until it is published. |
+| Publish | A build in place: `assets/css/tailwind.css`, `sitemap.xml`, `robots.txt`, `llms.txt` and the other derived files. It writes only what changed. | A reviewed release with a retained recovery copy. |
+| Rollback | None. Use git or your backups. | Change sets, revisions, snapshots and publish recovery. |
+| What a change costs | The size of what you changed. Existing media is never read. | The size of the text of the site (about 1.3 times for a change, about 10 times for a publish), plus a one-off hash of new media. |
+| Default | New installations. | Existing installations (a site without a setting keeps working as before). |
+
+### Choosing and changing the mode
+
+The mode is the key `site_mode` in `_studio/data/config.json` (`"direct"` or `"studio"`). The environment variable `VS_SITE_MODE` overrides it. The command line does the switching safely:
+
+```
+php _studio/site-mode.php status                 # mode, site folder, limits, number of pages
+php _studio/site-mode.php build                  # direct sites: make the derived files in place
+php _studio/site-mode.php studio --confirm       # turn the transactional layer on for this site
+php _studio/site-mode.php direct --confirm       # back to plain PHP
+```
+
+**Turning on rollback for one customer.** Run `php _studio/site-mode.php studio --confirm` for that site and make sure PHP's `memory_limit` fits the site (see below). The command takes the existing files over as the private draft (media is hardlinked, not copied; engine and vendor files are left out), records which files the site owns so the first release does not mistake them for foreign files, and rebuilds the page registry. From then on the site behaves as every earlier release: edits land in the draft, the review lists only what changed, publishing is a reviewed release, and snapshots and recovery work. Turning it off again (`direct --confirm`) makes the site folder the only copy; draft changes that were never published are not carried over.
+
+**What direct mode asks of you.**
+
+- One writer at a time. There is no lock and no review between two people or agents who edit the same file. Put the site folder in git if you want history.
+- Run `php _studio/site-mode.php build` (or press Publish in the editor) after a batch of changes, so the stylesheet, sitemap and `llms.txt` match the pages.
+- The two prepared-release tools (`publish.prepare`, `publish.apply`) refuse with `feature_disabled` and say why, because there is no draft to release. Everything else in the editor works on the site folder.
+- Existing media is listed by name and size and left alone: the editor never reads it into memory.
+
+### Size: no fixed limits
+
+Earlier releases refused a draft above 500 files or 32 MiB and a publication above 700 files or 40 MiB, and kept at most 512 MB of retained changes per site. Those numbers are gone. What a host can really do decides:
+
+- **Media is streamed, never loaded.** Hashing, staging, review, publish and recovery handle media by hardlink, streamed copy and a cached hash (kept per file identity, so a hardlinked copy is hashed once). Only the few media files an operation explicitly replaces or deletes are read, and a text change on a site with a 3 GB film needs no more memory than on a site without it.
+- **Text is held in memory** while a change or a release is prepared: about 1.3 times the text of the site for a change and about 10 times for a publish. When that will not fit in PHP's `memory_limit`, the operation stops before it starts, says how much memory it needs and what to raise, and leaves the site untouched. A site of 10,000 pages of 20 KB (200 MB of text) needs a `memory_limit` of about 3 GB for a Studio publish, and far less for direct mode.
+- **Disk** is checked against the real size of what is about to be kept, with a 64 MiB margin, instead of a fixed reservation.
+
+`site_limits` (environment variable `VS_SITE_LIMITS` or the key in `config.json`) is `off` by default. `legacy` brings the old numbers back, which the tests that exercise those limits use.
+
+Measured on a laptop (see `_studio/tests/SiteModeTest.php`, `McpScalableStagingTest.php` and `McpUnlimitedPublishTest.php`): a direct build of 1,200 pages beside 3 GB of media takes 0.8 s and an editor save 0.5 s; a Studio text change next to a 3 GB film reviews and applies with 6 MiB of extra PHP memory; a Studio release that carries a new 1.5 GB film publishes with 6 MiB of extra PHP memory.
+
 ## Package structure
 
 ```

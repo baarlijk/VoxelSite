@@ -17,34 +17,44 @@ final class SiteWorkspace
     private string $published;
     private string $publishedAssets;
     private string $migration;
+    private bool $direct = false;
+    private string $studio;
 
     public function __construct(?Database $db = null, ?string $draftRoot = null,
         ?string $publishedRoot = null, ?string $stateRoot = null, ?string $publishedAssetsRoot = null,
         private bool $tracksDraftVersion = true)
     {
         $this->db = $db ?? Database::getInstance();
+        // Direct mode: the site folder is the working copy. There is no private draft, so an edit is live as soon as it is saved.
+        // Only the site's own workspace collapses; staging and candidate workspaces pass their own draft root.
+        $this->direct = $draftRoot === null && SiteMode::isDirect();
         $draftRoot ??= getenv('VS_TEST_PREVIEW_DIR') ?: dirname(__DIR__) . '/preview';
+        $this->studio = dirname($draftRoot);
         $testAssets = getenv('VS_TEST_ASSETS_DIR') ?: null;
         $explicitPublishedRoot = $publishedRoot !== null;
         $publishedRoot ??= getenv('VS_TEST_DOC_ROOT') ?: ($testAssets ? dirname($testAssets) : dirname(__DIR__, 2));
-        $this->draft = self::trustedRoot($draftRoot);
+        $this->draft = self::trustedRoot($this->direct ? $publishedRoot : $draftRoot);
         $this->published = self::trustedRoot($publishedRoot);
         $this->publishedAssets = self::trustedRoot($publishedAssetsRoot
             ?? ($explicitPublishedRoot ? $this->published . '/assets' : ($testAssets ?? $this->published . '/assets')));
         $this->migration = self::trustedRoot($stateRoot
-            ?? (getenv('VS_TEST_WORKSPACE_STATE_DIR') ?: dirname($this->draft) . '/data/workspace-migration'));
-        if ($this->draft === $this->published || $this->draft . '/assets' === $this->publishedAssets) {
+            ?? (getenv('VS_TEST_WORKSPACE_STATE_DIR') ?: $this->studio . '/data/workspace-migration'));
+        if (!$this->direct && ($this->draft === $this->published || $this->draft . '/assets' === $this->publishedAssets)) {
             throw new \RuntimeException('Draft and published workspace roots must be different.');
         }
     }
 
+    /** True when the site folder itself is edited: no draft, no reviews, no history. */
+    public function isDirect(): bool { return $this->direct; }
+    /** The Studio's own folder (data, revisions, prompts). In direct mode the draft root is the site folder, so it cannot be derived from it. */
+    public function studioRoot(): string { return $this->studio; }
     public function draftRoot(): string { return $this->draft; }
     public function draftAssetsRoot(): string { return $this->draft . '/assets'; }
     public function publishedRoot(): string { return $this->published; }
     public function publishedAssetsRoot(): string { return $this->publishedAssets; }
     public function migrationRoot(): string { return $this->migration; }
     public function mutationLockPath(): string
-    { return getenv('VS_TEST_MUTATION_LOCK') ?: dirname($this->draft) . '/data/site-mutation.lock'; }
+    { return getenv('VS_TEST_MUTATION_LOCK') ?: $this->studio . '/data/site-mutation.lock'; }
 
     /** Invalidate external reviews before a legacy writer changes canonical bytes. */
     public function invalidateDraft(): void
@@ -58,6 +68,11 @@ final class SiteWorkspace
         // and other query failures must retain their operational meaning.
         $exists = $this->db->queryOne("SELECT name FROM sqlite_master WHERE name = 'site_workspace_state' AND type IN ('table', 'view')");
         $state = $exists ? $this->db->queryOne('SELECT * FROM site_workspace_state WHERE id = 1') : null;
+        // A direct site has no private draft to migrate, so every workspace of it (staging and build ones too) is ready.
+        if ($this->direct || SiteMode::isDirect()) {
+            return ['format' => self::FORMAT, 'ready' => true, 'draft_version' => (int) ($state['draft_version'] ?? 0),
+                'release_id' => null, 'reservation_operation_id' => null];
+        }
         return ['format' => (int) ($state['format'] ?? 1), 'ready' => (int) ($state['format'] ?? 1) === self::FORMAT,
             'draft_version' => (int) ($state['draft_version'] ?? 0),
             'release_id' => $state['release_id'] ?? null,
@@ -67,6 +82,7 @@ final class SiteWorkspace
     public function assertReady(): void
     {
         $this->assertRootIntegrity();
+        if ($this->direct) return; // the site folder is public by design: no draft access protection to check
         if (!$this->status()['ready']) {
             throw new WorkspaceNotReadyException('workspace_migration_required: Finish the private draft migration before reading or editing website files.');
         }

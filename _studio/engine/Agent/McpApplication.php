@@ -9,7 +9,7 @@ final class McpApplication
     public static function create(Database $db,array $config,?SiteWorkspace $workspace=null,?string $privateRoot=null):McpServer
     {
         $workspace??=new SiteWorkspace($db);
-        $privateRoot??=dirname($workspace->draftRoot()).'/data/agent';
+        $privateRoot??=$workspace->studioRoot().'/data/agent';
         $policy=new ActorPolicy($db);
         $context=new ContextService($db,$policy,$workspace);
         $briefStore=new BriefStore($db,$policy);
@@ -26,7 +26,7 @@ final class McpApplication
             static fn($actor,$uploadId,$path)=>$uploadService()->finalizedBytes($actor,$uploadId,$path));
         $operations=new OperationStore($db,$policy,$workspace->mutationLockPath());
         $executor=new ChangeSetExecutor($db,$policy,$workspace,$changes,$operations);
-        $workspaceData=dirname($workspace->draftRoot()).'/data';
+        $workspaceData=$workspace->studioRoot().'/data';
         $preview=new PreviewService($db,$policy,$workspace,actionsDir:$workspaceData.'/actions');
         $releases=new ReleaseStore($db,$policy,$privateRoot.'/releases');
         $publish=new PublishPlanService($db,$policy,$workspace,$releases,$operations);
@@ -40,7 +40,7 @@ final class McpApplication
         $businessRoot=$workspace->publishedRoot().'/_data';
         $actions=new ActionService($db,$policy,$workspace,getenv('VS_TEST_ACTIONS_DIR')?:$workspaceData.'/actions',
             $businessRoot.'/actions.db',getenv('VS_TEST_ACTION_SITE_DATA_PATH')?:ActionConfiguration::draftPath($workspace),
-            dirname($workspace->draftRoot()).'/action-templates');
+            $workspace->studioRoot().'/action-templates');
         $submissions=new SubmissionService($db,$policy,$workspace,$forms,$actions,$businessRoot.'/submissions.db',
             $businessRoot.'/actions.db',$businessRoot.'/uploads');
         $notes=new NoteService($db,$policy);
@@ -52,7 +52,7 @@ final class McpApplication
         $designs=new DesignService($db,$policy,$workspace,new DesignManager($db,$workspace),$restores,$operations,
             $workspaceData.'/actions',$privateRoot.'/design-previews');
         $revisions=new RevisionService($db,$policy,$workspace,$restores,
-            getenv('VS_TEST_REVISIONS_DIR')?:dirname($workspace->draftRoot()).'/revisions',$privateRoot.'/revision-previews');
+            getenv('VS_TEST_REVISIONS_DIR')?:$workspace->studioRoot().'/revisions',$privateRoot.'/revision-previews');
         $unpublish=new UnpublishService($policy,$workspace,$restores);
         $exports=new ExportService($db,$policy,$workspace,new DownloadGrantStore($db,$policy,$workspace,$privateRoot.'/exports'),$publish);
         $admin=null;
@@ -70,7 +70,7 @@ final class McpApplication
         };
         $resetService=static function()use($db,$policy,$workspace,$operations,$publish,$privateRoot,$config):ResetService {
             if(!is_string($config['app_key']??null))throw new OperationException('feature_disabled','Finish installation before using reset reviews.');
-            $studio=dirname($workspace->draftRoot());
+            $studio=$workspace->studioRoot();
             return new ResetService($db,$policy,$workspace,new AdminApprovalStore($db,$policy,$workspace,$config['app_key']),
                 $operations,new ResetInventory($db,$workspace,$publish,$studio,$studio.'/data/default-index.php'),$privateRoot.'/resets');
         };

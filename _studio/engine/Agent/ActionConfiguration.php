@@ -8,7 +8,7 @@ final class ActionConfiguration
 {
     /** Locate private configuration without requiring a healthy draft during recovery wiring. */
     public static function draftPath(SiteWorkspace $workspace):string {return SiteWorkspace::resolveWithin($workspace->draftRoot(),'assets/data/site.json');}
-    public static function legacyPath(SiteWorkspace $workspace):string {return dirname($workspace->draftRoot()).'/assets/data/site.json';}
+    public static function legacyPath(SiteWorkspace $workspace):string {return $workspace->studioRoot().'/assets/data/site.json';}
     public static function legacyBar(SiteWorkspace $workspace,?string $sitePath=null):?array
     {
         $canonical=$workspace->resolveDraft('assets/data/site.json');

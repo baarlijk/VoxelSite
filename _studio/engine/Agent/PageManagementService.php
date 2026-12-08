@@ -95,7 +95,7 @@ final class PageManagementService
     private function snapshot(OperationActor $actor):array {
         $this->policy->require($actor,['site:read','files:read']);$lock=SiteMutationLock::acquire($this->workspace->mutationLockPath(),$this->db);$this->workspace->assertReady();
         if($this->workspace->status()['reservation_operation_id']!==null)throw new OperationException('operation_pending','Finish or recover the current website operation before reading pages.');
-        $sources=WorkspaceFiles::read($this->workspace);$rows=$this->db->query('SELECT * FROM pages ORDER BY id LIMIT 501');
+        $sources=WorkspaceFiles::read($this->workspace,null,$unusedIdentity,$unusedReused,\VoxelSite\Capacity::OFF);$rows=$this->db->query('SELECT * FROM pages ORDER BY id LIMIT 501');
         if(count($rows)>500)throw new OperationException('size_limit','Page inventory exceeds 500 rows.');$byFile=array_column($rows,null,'file_path');$pages=[];
         foreach($sources as $path=>$content){if(SitePathPolicy::type($path)!=='page')continue;if(strlen($content)>1048576||!mb_check_encoding($content,'UTF-8'))throw new OperationException('size_limit','Page source exceeds the bounded UTF-8 read contract.');$row=$byFile[$path]??[];$slug=$row['slug']??substr($path,0,-4);
             $pages[]=['id'=>isset($row['id'])?(int)$row['id']:null,'slug'=>$slug,'title'=>$row['title']??ucfirst(str_replace('-',' ',basename($slug))),

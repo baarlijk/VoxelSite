@@ -1,13 +1,13 @@
 <?php
 declare(strict_types=1);
 namespace VoxelSite\Agent;
-use VoxelSite\{Database, SiteWorkspace};
+use VoxelSite\{Capacity, Database, SiteWorkspace};
 
 /** Retained candidates and original live bytes are immutable after sealing. */
 final class ReleaseStore
 {
-    public const RESERVATION_BYTES = 100663296;
-    public const MAX_STORAGE_BYTES = 536870912;
+    public const RESERVATION_BYTES = Capacity::OFF ? Capacity::INITIAL_RESERVATION : 100663296;
+    public const MAX_STORAGE_BYTES = Capacity::OFF ? \PHP_INT_MAX : 536870912;
     public const TTL = 1800;
 
     public function __construct(private Database $db, private ActorPolicy $policy, private string $root)
@@ -56,7 +56,7 @@ final class ReleaseStore
         $payload['digest']=$digest;
         $manifestJson=CanonicalJson::encode($manifest);$payloadJson=CanonicalJson::encode($payload);
         $bytes+=strlen($manifestJson)+strlen($payloadJson)+1048576;
-        if ($bytes>self::RESERVATION_BYTES) throw new OperationException('size_limit','The publish candidate exceeds its reserved storage.');
+        if (!Capacity::OFF && $bytes>self::RESERVATION_BYTES) throw new OperationException('size_limit','The publish candidate exceeds its reserved storage.');
         if ($this->db->update('agent_publish_plans',['status'=>'ready','manifest_json'=>$manifestJson,
             'payload_json'=>$payloadJson,'digest'=>$digest,'staged_bytes'=>$bytes],
             "id = ? AND actor_key = ? AND status = 'preparing'",[$id,$actor->identity()])!==1) {
@@ -79,8 +79,7 @@ final class ReleaseStore
             if ($rules===false || !str_contains($rules,'Require all denied') || !str_contains($rules,'Deny from all')) {
                 throw new OperationException('host_capability_unavailable','Private release storage is not protected.');
             }
-            $free=disk_free_space($this->root);
-            if ($free===false || $free<self::RESERVATION_BYTES) throw new OperationException('host_capability_unavailable','Insufficient disk space for publish staging and recovery.');
+            Capacity::requireDisk($this->root,self::RESERVATION_BYTES,'publish staging and recovery');
         }
         if (!is_dir($target)) throw new OperationException('content_conflict','The retained publish candidate is missing.');
         return $target;

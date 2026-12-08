@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace VoxelSite\Agent;
 
-use VoxelSite\{Database, FileManager, RevisionManager, Settings, SiteMutationLock, SiteWorkspace, SnapshotService};
+use VoxelSite\{Capacity, Database, FileManager, RevisionManager, Settings, SiteMutationLock, SiteWorkspace, SnapshotService};
 
 /** Reviewed domain restoration. Every mutation installs previously sealed bytes. */
 final class RestorePlanService
@@ -379,7 +379,7 @@ final class RestorePlanService
                     try { $this->assertLegacyPermissions($data['before_metadata']['legacy_permissions'],$data['metadata']['legacy_permissions'],true); }
                     catch (OperationException) { return false; }
                 }
-                $actual = WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace));
+                $actual = WorkspaceFiles::currentHashes($this->workspace);
                 if (array_diff(array_keys($actual), array_keys($data['before']), array_keys($data['after']))) return false;
             }
             foreach ($data['before'] as $path => $hash) {
@@ -564,7 +564,7 @@ final class RestorePlanService
         if ($domain === 'draft') {
             $expected = array_filter($hashes, fn($hash) => $hash !== null);
             ksort($expected, SORT_STRING);
-            return WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace)) === $expected;
+            return WorkspaceFiles::currentHashes($this->workspace) === $expected;
         }
         foreach (array_unique(array_merge(array_keys($hashes), $extra)) as $path) if ($this->hash($domain, $path) !== ($hashes[$path] ?? null)) return false;
         return true;
@@ -643,14 +643,14 @@ final class RestorePlanService
             return $row;
         }
         if ((int) $this->db->scalar('SELECT COUNT(*) FROM agent_restore_plans') >= 64
-            || (int) $this->db->scalar('SELECT COALESCE(SUM(staged_bytes),0) FROM agent_restore_plans') + SnapshotService::MAX_BYTES * 2 + 1048576 > 536870912) {
+            || (int) $this->db->scalar('SELECT COALESCE(SUM(staged_bytes),0) FROM agent_restore_plans') + Capacity::reserve(SnapshotService::MAX_BYTES * 2 + 1048576) > Capacity::cap(536870912)) {
             throw new OperationException('size_limit', 'Retained restore storage is full.');
         }
         $id = 'restore_' . bin2hex(random_bytes(16));
         $this->db->insert('agent_restore_plans', ['id' => $id, 'actor_key' => $actor->identity(), 'user_id' => $actor->userId,
             'credential_id' => $actor->credentialId, 'request_id' => $input->request_id, 'request_digest' => $digest,
             'snapshot_id' => $input->snapshot_id, 'domain' => $input->domain, 'status' => 'preparing',
-            'staged_bytes' => SnapshotService::MAX_BYTES * 2 + 1048576, 'created_at' => time(), 'expires_at' => time() + self::TTL]);
+            'staged_bytes' => Capacity::reserve(SnapshotService::MAX_BYTES * 2 + 1048576), 'created_at' => time(), 'expires_at' => time() + self::TTL]);
         return $this->db->queryOne('SELECT * FROM agent_restore_plans WHERE id = ?', [$id]);
     }
 
@@ -679,7 +679,7 @@ final class RestorePlanService
         $path = SiteWorkspace::resolveWithin($this->root, $id);
         if ($create) {
             if (!is_dir($path) && !mkdir($path, 0700, true)) throw new OperationException('host_capability_unavailable', 'Cannot create private restoration storage.');
-            if (disk_free_space($path) < SnapshotService::MAX_BYTES * 2 + 1048576) throw new OperationException('host_capability_unavailable', 'Insufficient disk space for restoration and safety bytes.');
+            Capacity::requireDisk($path, SnapshotService::MAX_BYTES * 2 + 1048576, 'restoration and safety bytes');
             WorkspaceFiles::write($this->root, '.htaccess', "Require all denied\nDeny from all\n");
         }
         return $path;

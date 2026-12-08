@@ -85,4 +85,34 @@ if (function_exists('link')) {
 }
 scaleCheck(WorkspaceFiles::treeHashes($workspace)===WorkspaceFiles::hashes(WorkspaceFiles::read($workspace)),'After apply the tree hashes still equal a full read');
 foreach ($bulk as $path) scaleCheck(hash_file('sha256',$root.'/draft/'.$path)===$expected[$path],'Unchanged bulk media keeps its bytes: '.$path);
+// 5. Without fixed limits a site may pass the old 500 files and 32 MiB: 600 more pages and 40 MiB of media.
+if (\VoxelSite\Capacity::OFF) {
+    $template=file_get_contents($root.'/draft/'.$page);
+    for ($i=0;$i<600;$i++) file_put_contents($root.'/draft/landing-'.sprintf('%04d',$i).'.php',$template."\n<!-- ".$i." -->\n");
+    for ($n=0;$n<5;$n++) {
+        $bytes='';for ($i=0;$i<8*1024*1024/4;$i++) $bytes.=pack('N',mt_rand());
+        file_put_contents($root.'/draft/assets/images/big-'.$n.'.jpg',$bytes);
+    }
+    $big=WorkspaceFiles::read($workspace);
+    scaleCheck(count($big)>500 && array_sum(array_map('strlen',$big))>32*1048576,'A draft of '.count($big).' files and '.intdiv(array_sum(array_map('strlen',$big)),1048576).' MiB is accepted');
+    scaleCheck(WorkspaceFiles::treeHashes($workspace)===WorkspaceFiles::hashes($big),'Tree hashes equal a full read above the old limits');
+    $pageBytes=file_get_contents($root.'/draft/'.$page);
+    [$review3,$row3,$result3]=$apply([(object)['type'=>'replace','path'=>$page,'expected_hash'=>hash('sha256',$pageBytes),'content'=>$pageBytes."\n<!-- large -->\n"]],'large');
+    scaleCheck($result3['status']==='succeeded','A change applies to a site above the old limits');
+    scaleCheck(count(array_column($review3['files'],'path'))<=3 && !array_intersect(array_column($review3['files'],'path'),$bulk),'The review lists only the changed files');
+    scaleCheck(WorkspaceFiles::treeHashes($workspace)===WorkspaceFiles::hashes(WorkspaceFiles::read($workspace)),'After apply the hashes are still exact');
+    scaleCheck((int)$db->scalar('SELECT COUNT(*) FROM pages')>=600,'The page registry knows the added pages ('.(int)$db->scalar('SELECT COUNT(*) FROM pages').')');
+    // 6. A 3 GB film in the draft is never read into PHP memory (memory_limit is '.ini_get('memory_limit').'): not to review a text change,
+    //    not to apply it, not to publish it.
+    $film=$root.'/draft/assets/images/film.mp4';
+    $handle=fopen($film,'w'); fseek($handle,3*1024*1024*1024-1); fwrite($handle,"\0"); fclose($handle);
+    $peak=memory_get_peak_usage(true);
+    $pageBytes=file_get_contents($root.'/draft/'.$page);
+    [$review4,$row4,$result4]=$apply([(object)['type'=>'replace','path'=>$page,'expected_hash'=>hash('sha256',$pageBytes),'content'=>$pageBytes."\n<!-- film -->\n"]],'film');
+    scaleCheck($result4['status']==='succeeded','A text change is reviewed and applied on a site with a 3 GB film');
+    $paths4=array_column($review4['files'],'path');
+    scaleCheck(!in_array('assets/images/film.mp4',$paths4,true) && !array_intersect($paths4,$bulk),'The review lists the changed files, not the film or other media ('.implode(', ',$paths4).')');
+    scaleCheck(memory_get_peak_usage(true)-$peak<96*1048576,'Reviewing and applying it needed under 96 MiB of extra PHP memory ('.round((memory_get_peak_usage(true)-$peak)/1048576).' MiB)');
+    scaleCheck(filesize($film)===3*1024*1024*1024 && (int)$db->scalar('SELECT staged_bytes FROM agent_change_sets WHERE id = ?',[$row4['id']])<2*1024*1024,'The film is untouched and its bytes are not counted as retained');
+}
 echo "OK\n";

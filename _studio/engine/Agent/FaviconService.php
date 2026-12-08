@@ -29,7 +29,7 @@ final class FaviconService
     {
         JsonSchema::validate($input, self::inputSchema('update')); $this->policy->require($actor, ['settings:write', 'assets:write']);
         $uploads = $this->uploads ?? new AssetTransferService($this->db, $this->policy, $this->workspace,
-            dirname($this->workspace->draftRoot()) . '/data/agent/uploads');
+            $this->workspace->studioRoot() . '/data/agent/uploads');
         $bytes = $uploads->finalizedBytes($actor, $input->upload_id, $input->path);
         return $this->updateBytes($actor, $input->operation_id, $input->version, $bytes);
     }

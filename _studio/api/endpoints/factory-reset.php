@@ -5,7 +5,7 @@ use VoxelSite\Agent\{ActorPolicy,FactoryResetInventory,FactoryResetService,Opera
 try{
     $db=Database::getInstance();$workspace=new SiteWorkspace($db);$policy=new ActorPolicy($db);
     $owner=new OperationActor('user',(int)($_REQUEST['_user']['id']??0),null,[],'studio_configured',null);
-    $policy->requireOwnerSession($owner);$studio=dirname($workspace->draftRoot());
+    $policy->requireOwnerSession($owner);$studio=$workspace->studioRoot();
     $publish=new PublishPlanService($db,$policy,$workspace,new ReleaseStore($db,$policy,$studio.'/data/agent/releases'),
         new OperationStore($db,$policy,$workspace->mutationLockPath()));
     $service=new FactoryResetService($db,$policy,$workspace,new FactoryResetInventory($db,$workspace,$publish));

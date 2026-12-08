@@ -19,7 +19,7 @@ final class StudioAuthoringService
     public function __construct(private Database $db,public readonly SiteWorkspace $workspace,?\Closure $executionHook=null)
     {
         $this->policy=new ActorPolicy($db);
-        $this->store=new ChangeSetStore($db,$this->policy,dirname($workspace->draftRoot()).'/data/agent/changes');
+        $this->store=new ChangeSetStore($db,$this->policy,$workspace->studioRoot().'/data/agent/changes');
         $this->changes=new ChangeSetService($db,$this->policy,$workspace,new BriefStore($db,$this->policy),$this->store);
         $this->operations=new OperationStore($db,$this->policy,$workspace->mutationLockPath());
         $this->executor=new ChangeSetExecutor($db,$this->policy,$workspace,$this->store,$this->operations,20,$executionHook);
