@@ -84,7 +84,7 @@ final class SiteMutationLock
             ? $db->scalar('SELECT state FROM agent_operations WHERE id = ?', [$reserved]) : 'recovery_required';
         throw new \VoxelSite\Agent\OperationException($state === 'recovery_required' ? 'recovery_required' : 'site_busy',
             $state === 'recovery_required'
-                ? 'A retained operation needs recovery before another website change. Open Connections in Studio to inspect it.'
+                ? 'A retained operation needs recovery before another website change. Open Settings > Interrupted changes in Studio to restore it.'
                 : 'A retained operation reserves this workspace. Finish or recover it before another website change.');
     }
 
