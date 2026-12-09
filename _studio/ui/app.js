@@ -4255,6 +4255,16 @@ function applyPublishStateUi() {
   const labelEl = document.getElementById('publish-state-label');
   if (!publishBtn) return;
 
+  // A direct site is live with every save: no Publish, no published-version download.
+  if (state.direct) {
+    for (const el of [publishBtn.closest('.vs-publish-split'), document.getElementById('btn-download')]) if (el) el.style.display = 'none';
+    if (labelEl) {
+      labelEl.textContent = 'Every save is live';
+      labelEl.className = 'text-2xs text-vs-text-ghost';
+    }
+    return;
+  }
+
   // Helper to sync chevron style with main button
   const setChevronStyle = (isPrimary) => {
     if (!chevronBtn) return;
@@ -4597,6 +4607,9 @@ async function refreshPublishState({ silent = false } = {}) {
   state.checking = false;
 
   if (ok && data) {
+    state.direct = Boolean(data.direct);
+    // A direct site never has unpublished changes, so it needs no polling.
+    if (state.direct && state.intervalId) { clearInterval(state.intervalId); state.intervalId = null; }
     state.hasChanges = Boolean(data.has_changes);
     state.counts = data.counts || { added: 0, modified: 0, deleted: 0 };
     state.error = null;

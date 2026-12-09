@@ -298,6 +298,12 @@ if ($method === 'GET' && $path === '/preview/diff') {
 
     try {
         $db=\VoxelSite\Database::getInstance();$workspace=new \VoxelSite\SiteWorkspace($db);
+        // A direct site is live with every save: there is nothing to publish.
+        if ($workspace->isDirect()) {
+            jsonResponse(['ok'=>true,'data'=>['direct'=>true,'changes'=>[],'counts'=>['added'=>0,'modified'=>0,'deleted'=>0],
+                'has_changes'=>false,'message'=>'Every save is live.']]);
+            return;
+        }
         $policy=new \VoxelSite\Agent\ActorPolicy($db);
         $actor=\VoxelSite\Agent\BusinessStudioAdapter::actor();
         $root=$workspace->studioRoot().'/data/agent/releases';
