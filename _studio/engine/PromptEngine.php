@@ -396,7 +396,7 @@ class PromptEngine
                 && $effectivePageScope !== '__all__'
                 && str_ends_with($effectivePageScope, '.php')
             ) {
-                $effectivePageScope = basename($effectivePageScope, '.php');
+                $effectivePageScope = substr($effectivePageScope, 0, -4);
             }
             $this->emitSSE('status', ['message' => 'Reading your site...']);
             if (!isset($this->siteContext)) {

@@ -5226,7 +5226,8 @@ async function handleSend() {
   const requestBody = {
     user_prompt: promptForDb,
     action_type: actionType,
-    page_scope: store.get('activePageScope'),
+    // The scope button shows the previewed page, so the AI works on that page.
+    page_scope: window.__vsCurrentPreviewPath || store.get('activePageScope'),
     conversation_id: store.get('activeConversationId'),
     action_data: actionData,
   };
