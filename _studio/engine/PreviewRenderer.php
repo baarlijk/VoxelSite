@@ -674,6 +674,18 @@ final class PreviewRenderer
     //  VE-002: Source Address Annotation
     // ═══════════════════════════════════════════
 
+    /** The top-level JSON files of a direct site's _data folder, for pages that read them. */
+    private static function copySiteData(string $source, string $target): void
+    {
+        if (is_link($source) || !is_dir($source)) return;
+        foreach (scandir($source) as $name) {
+            $file = $source . '/' . $name;
+            if (!str_ends_with(strtolower($name), '.json') || is_link($file) || !is_file($file)) continue;
+            if (!is_dir($target) && !mkdir($target, 0700)) throw new \RuntimeException('Cannot create temporary preview directory.');
+            if (!copy($file, $target . '/' . $name)) throw new \RuntimeException('Cannot copy preview site data.');
+        }
+    }
+
     /**
      * Create an isolated temp-directory copy of the preview with
      * instrumented PHP includes. The real source files are never mutated.
@@ -698,7 +710,11 @@ final class PreviewRenderer
                 $sourceDir = $relative === '' ? $previewDir : \VoxelSite\SiteWorkspace::resolveWithin($previewDir, $relative);
                 foreach (scandir($sourceDir) as $name) {
                     if ($name === '.' || $name === '..' || ($relative === '' && in_array($name, ['assets', '.htaccess', '.user.ini'], true))) continue;
-                    if ($siteFolder && ($name[0] === '.' || ($relative === '' && in_array($name, $engineFolders, true)))) continue;
+                    if ($siteFolder && ($name[0] === '.' || ($relative === '' && in_array($name, $engineFolders, true)))) {
+                        // Pages may read the site's own JSON data (lists, settings); the databases and submissions stay out.
+                        if ($relative === '' && $name === '_data') self::copySiteData($previewDir . '/_data', $tempDir . '/_data');
+                        continue;
+                    }
                     $path = $relative === '' ? $name : $relative . '/' . $name;
                     if ($siteFolder && is_file($sourceDir . '/' . $name) && !in_array(\VoxelSite\Agent\SitePathPolicy::type($path), ['page', 'partial'], true)) continue;
                     $source = \VoxelSite\SiteWorkspace::resolveWithin($previewDir, $path);
