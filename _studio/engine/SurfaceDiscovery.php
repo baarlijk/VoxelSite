@@ -100,6 +100,8 @@ class SurfaceDiscovery
                 'candidates'     => [],
                 'affected_pages' => [],
                 'skipped'        => [['path' => $slug, 'reason' => 'Page not found in graph']],
+                // Orchestration only changes files that exist; a new page is made in Chat.
+                'message'        => "The site has no page /{$slug}. Site-wide changes only edit existing pages; ask in Chat to add a new page.",
             ];
         }
 
