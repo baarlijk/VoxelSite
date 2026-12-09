@@ -1812,6 +1812,14 @@ function openStyleEditor(elementData) {
   dismissToolbar();
   closeStylePanel();
 
+  // The panel writes Tailwind classes. A page that does not load tailwind.css (a site styled with
+  // Bootstrap, say) would get classes without effect or with another meaning, so leave style to the AI.
+  const previewDoc = document.getElementById('preview-iframe')?.contentDocument;
+  if (previewDoc && !previewDoc.querySelector('link[rel="stylesheet"][href*="tailwind"]')) {
+    showSaveIndicator('This site is not styled with Tailwind, so the Style panel cannot change it. Ask the AI to change the style.', true);
+    return;
+  }
+
   const classes = (elementData.classList || []).filter(c => c.trim());
   currentClasses = new Set(classes);
   originalClassString = classes.join(' ');
@@ -3350,7 +3358,7 @@ async function loadAssetImages(modal) {
     grid.querySelectorAll('.vx-img-item').forEach(item => {
       item.addEventListener('click', async () => {
         const newSrc = item.dataset.path;
-        const oldSrc = selectedElement?.src || '';
+        const oldSrc = sitePathFromPreviewUrl(selectedElement?.src || '');
         // Prefer the real source file from the address, not the preview page path
         const fp = selectedAddress?.sourceFile || selectedElement?.filePath || getCurrentPreviewPath();
 
@@ -3667,6 +3675,16 @@ async function saveLinkToSource(filePath, linkData, ops) {
  *   3. Alt-text anchored regex: find the `<img>` tag by its alt text and replace src
  *      (handles PHP-expression sources like `src="<?= $dish['image'] ?>"`)
  */
+// The preview serves site assets through its own route (PreviewAssetRouter); the source holds the site path.
+function sitePathFromPreviewUrl(url) {
+  try {
+    const parsed = new URL(url, window.location.href);
+    const path = parsed.searchParams.get('path');
+    if (parsed.searchParams.get('_path') === '/preview' && path) return '/' + path.replace(/^\/+/, '');
+  } catch {}
+  return url;
+}
+
 async function saveImageChange(data) {
   if (window.demoGuard?.()) return false;
   const { filePath, oldSrc, newSrc, alt } = data;
@@ -3812,7 +3830,7 @@ async function saveImageChange(data) {
 
     console.warn('[VX] Image src not found in any source file. oldSrc:', oldSrc, 'alt:', alt);
     logOp(op, 'failed', { reason: 'source not found' });
-    showSaveIndicator('Save failed — source not found', true);
+    showSaveIndicator('Not saved: this image is set in code, not in the page. Ask the AI to change it.', true);
     return false;
   } catch (err) {
     console.error('[VX] Image save error:', err);
@@ -4093,6 +4111,7 @@ async function saveAllPending() {
     }
 
     let anyTailwind = false;
+    let anyFailed = false;
     const partialSearchCache = {
       filesByMain: new Map(),
       contentByPath: new Map(),
@@ -4154,7 +4173,10 @@ async function saveAllPending() {
                   if (openTag) {
                     const innerStart = openTag.length;
                     const closeTagStart = sourceElement.lastIndexOf('</');
-                    if (closeTagStart > innerStart) {
+                    // The element at this position must hold what the user edited: elements that PHP
+                    // writes shift the positions, and then the index points at another element.
+                    const sameInner = (a, b) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+                    if (closeTagStart > innerStart && sameInner(sourceElement.substring(innerStart, closeTagStart), change.originalHTML)) {
                       const closeTag = sourceElement.substring(closeTagStart);
                       const newElement = openTag + change.newHTML + closeTag;
                       if (saFile !== filePath) {
@@ -4193,8 +4215,15 @@ async function saveAllPending() {
             if (change._op) logOp(change._op, 'fallback', { fallbackReason: 'legacy nodeKey extraction failed', nodeKey: sa.nodeKey });
           }
 
-          // ── Legacy Strategy 2: direct substring match ──
-          if (content.includes(needle)) {
+          // ── Legacy Strategy 2: direct substring match, only when the match is unique ──
+          const occurrences = content.split(needle).length - 1;
+          if (occurrences > 1) {
+            if (change._op) logOp(change._op, 'failed', { reason: 'ambiguous: appears multiple times' });
+            anyFailed = true;
+            showSaveIndicator(change.type === 'class-change'
+              ? 'Not saved: other elements in this file have exactly the same classes. Ask the AI to change this one.'
+              : 'Not saved: this text appears more than once in the page source. Ask the AI to change it.', true);
+          } else if (occurrences === 1) {
             content = change.type === 'delete'
               ? content.replace(needle, '')
               : content.replace(needle, change.newHTML);
@@ -4225,11 +4254,13 @@ async function saveAllPending() {
                 anyTailwind = true; continue;
               }
               if (partialResult.status === 'write_failed') {
+                anyFailed = true;
                 if (change._op) logOp(change._op, 'failed', { reason: 'partial write failed', file: partialResult.path });
               } else {
                 console.warn('[VX] Not found in source:', needle.substring(0, 80));
                 if (change._op) logOp(change._op, 'failed', { reason: 'source not found' });
-                showSaveIndicator('Save failed — source not found', true);
+                anyFailed = true;
+                showSaveIndicator('Not saved: the style of this element is set in code, not in the page. Ask the AI to change it.', true);
               }
             }
           } else {
@@ -4244,11 +4275,13 @@ async function saveAllPending() {
               anyTailwind = true; continue;
             }
             if (partialResult.status === 'write_failed') {
+              anyFailed = true;
               if (change._op) logOp(change._op, 'failed', { reason: 'partial write failed', file: partialResult.path });
             } else {
               console.warn('[VX] Not found in source:', needle.substring(0, 80));
               if (change._op) logOp(change._op, 'failed', { reason: 'source not found' });
-              showSaveIndicator('Save failed — source not found', true);
+              anyFailed = true;
+              showSaveIndicator('Not saved: this text is not literally in the page source. Ask the AI to change it.', true);
             }
           }
         }
@@ -4264,6 +4297,7 @@ async function saveAllPending() {
               pushOp(op, filePath);
             }
           } else {
+            anyFailed = true;
             showSaveIndicator('Save failed', true);
             // Write failed — log ops as failed, do NOT push to history
             for (const { op, via } of pendingOps) {
@@ -4273,9 +4307,13 @@ async function saveAllPending() {
         }
       } catch (err) {
         console.error('[VX] Save error:', err);
+        anyFailed = true;
         showSaveIndicator('Save failed', true);
       }
     }
+
+    // A change that was not saved must not stay visible: show the page as it is on disk.
+    if (anyFailed) setTimeout(() => sendToPreview('voxelsite:reload'), 600);
 
     // Reload CSS if Tailwind was recompiled
     if (anyTailwind) {
@@ -4521,7 +4559,7 @@ function updateEditorUI() {
 function showSaveIndicator(message, isError = false) {
   // Use the system toast for consistent UX across the app
   if (typeof window.showToast === 'function') {
-    window.showToast(message, isError ? 'error' : 'success', 2000);
+    window.showToast(message, isError ? 'error' : 'success', isError ? 6000 : 2000);
     return;
   }
   // Fallback: custom indicator (only if system toast not loaded yet)
@@ -4536,7 +4574,7 @@ function showSaveIndicator(message, isError = false) {
   indicator.classList.toggle('vx-save-error', isError);
   indicator.classList.add('vx-save-visible');
   clearTimeout(showSaveIndicator._timer);
-  showSaveIndicator._timer = setTimeout(() => indicator.classList.remove('vx-save-visible'), 2000);
+  showSaveIndicator._timer = setTimeout(() => indicator.classList.remove('vx-save-visible'), isError ? 6000 : 2000);
 }
 
 function sendToPreview(data) {
