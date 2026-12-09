@@ -565,7 +565,8 @@ final class RestorePlanService
         if ($domain === 'draft') {
             $expected = array_filter($hashes, fn($hash) => $hash !== null);
             ksort($expected, SORT_STRING);
-            return WorkspaceFiles::currentHashes($this->workspace) === $expected;
+            // Compare what a snapshot holds: in direct mode read() leaves media unread, as in the reviewed manifest.
+            return WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace)) === $expected;
         }
         foreach (array_unique(array_merge(array_keys($hashes), $extra)) as $path) if ($this->hash($domain, $path) !== ($hashes[$path] ?? null)) return false;
         return true;
@@ -576,6 +577,8 @@ final class RestorePlanService
         $absolute = $domain === 'draft' ? $this->workspace->resolveDraft($path, true) : $this->workspace->resolvePublished($path, true);
         if (!file_exists($absolute)) return null;
         if (!is_file($absolute) || filesize($absolute) > SnapshotService::MAX_BYTES) throw new OperationException('invalid_path', 'A restoration target is not a bounded regular file.');
+        // Snapshots in direct mode hold media as an empty placeholder, so a present media file compares as one.
+        if ($domain === 'draft' && $this->workspace->isDirect() && WorkspaceFiles::isBulk($path)) return hash('sha256', '');
         return hash_file('sha256', $absolute);
     }
 
