@@ -141,6 +141,8 @@ final class SiteWorkspace
     /** Report source reads that cannot silently become isolated preview reads. */
     public function preflight(): array
     {
+        // A direct site has no private draft: the page and the live site read the same folder, so there is nothing to isolate.
+        if ($this->direct) return ['ok' => true, 'issues' => [], 'source_transforms' => []];
         $issues = [];
         $transforms = [];
         try {
