@@ -28,7 +28,8 @@ final class DesignManager
         if (!is_dir($this->designsDir)) return [];
         $out = []; $count = 0;
         foreach (new \DirectoryIterator($this->designsDir) as $entry) {
-            if ($entry->isDot() || $entry->getFilename() === '.htaccess') continue;
+            // Hidden files such as .htaccess and .gitkeep are no designs.
+            if ($entry->isDot() || str_starts_with($entry->getFilename(), '.')) continue;
             if (++$count > 256) throw new OperationException('size_limit', 'The design library exceeds its supported inventory budget.');
             $path = $this->directory($entry->getFilename());
             if (!is_dir($path)) continue;

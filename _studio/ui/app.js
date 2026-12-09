@@ -3371,15 +3371,14 @@ function bindAppEvents() {
       snapshotBtn.disabled = true;
       setStatusText('Creating snapshot...');
 
-      const { ok, data, error } = await api.post('/snapshots', {
-        type: 'manual',
-        label: 'Manual snapshot',
-      });
+      // A snapshot is a website operation: it needs the operation id that apiOperation adds.
+      const { ok, error } = await apiOperation('/snapshots/capture',
+        pendingOperationInput('/snapshots/capture') || { domain: 'draft', label: 'Manual snapshot' });
 
       snapshotBtn.disabled = false;
       setStatusText(
         ok
-          ? `✓ Snapshot saved (${data?.snapshot?.file_count || 0} files)`
+          ? '✓ Snapshot saved'
           : '✗ ' + (error?.message || 'Snapshot failed'),
         ok ? 'success' : 'error',
         4000
@@ -4971,10 +4970,9 @@ async function handleSend() {
   if (pendingWebRef?.restyle) {
     try {
       const siteName = store.get('siteName') || 'Untitled';
-      const saveResult = await api.post('/designs', {
+      const saveResult = await apiOperation('/designs', {
         name: `${siteName} (before restyle)`,
         description: `Automatic snapshot saved before restyling from ${pendingWebRef.url}`,
-        is_system_backup: true,
       });
       if (!saveResult.ok) {
         showToast('Could not save your current design before restyling. Please try again.', 'error');

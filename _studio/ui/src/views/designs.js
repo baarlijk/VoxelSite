@@ -229,9 +229,9 @@ function renderDesignCard(design, isActive) {
                 data-edit-desc="${escapeAttr(design.description || '')}">
           ${icons.pencil}
         </button>
-        <button class="vs-btn vs-btn-ghost vs-btn-xs" data-delete-id="${escapeAttr(design.id)}" style="color: var(--vs-text-ghost);">
+        ${isActive ? '' : `<button class="vs-btn vs-btn-ghost vs-btn-xs" data-delete-id="${escapeAttr(design.id)}" style="color: var(--vs-text-ghost);">
           ${icons.trash2}
-        </button>
+        </button>`}
       </div>
     </div>
   `;

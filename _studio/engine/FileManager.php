@@ -2012,7 +2012,9 @@ $targetDir = $this->resolvePath($relativeDir);
             if (is_dir($fullPath)) {
                 $this->scanPreviewDirRecursive($fullPath, $relativePath, $results);
             } elseif (preg_match('/\.(php|html)$/i', $item)
-                && (!$this->workspace->isDirect() || \VoxelSite\Agent\SitePathPolicy::type($relativePath) === 'page' || str_ends_with(strtolower($item), '.html'))) {
+                // A direct site's pages are PHP; an .html file there, such as a search engine verification file, is no page
+                // and would break every snapshot, which only holds PHP pages.
+                && (!$this->workspace->isDirect() || \VoxelSite\Agent\SitePathPolicy::type($relativePath) === 'page')) {
                 $slug = self::deriveSlugFromFilePath($relativePath);
 
                 $results[] = [
