@@ -19,7 +19,16 @@ final class AuthoringRules
     {
         $source = $this->source('system.md');
         if ($source['content'] === null || $source['content'] === '') {
-            return ['content' => self::defaultSystemPrompt(), 'source' => 'default_fallback', 'path' => null];
+            $source = ['content' => self::defaultSystemPrompt(), 'source' => 'default_fallback', 'path' => null];
+        }
+        // A site may add its own rules in custom_prompts/site.md, for example a site styled with Bootstrap instead of Tailwind.
+        $site = $this->customPath . '/site.md';
+        if (is_file($site)) {
+            $rules = trim((string) $this->read($site, 'custom_prompts')['content']);
+            if ($rules !== '') {
+                $source['content'] .= "\n\n---\n\n## RULES OF THIS SITE\n\nThese rules come from the site's owner. "
+                    . "Where they conflict with anything above, they win.\n\n" . $rules . "\n";
+            }
         }
         return $source;
     }
