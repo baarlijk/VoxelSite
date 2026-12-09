@@ -296,7 +296,14 @@ CSS;
         $this->writeResolvedFile($relativePath, $content);
     }
 
-    private function writeResolvedFile(string $relativePath, string $content): void
+    /** Put a reviewed staged file in place as a hardlink, so a direct site's media keeps the identity its review recorded. */
+    public function placeExactFile(string $relativePath, string $stagedFile): void
+    {
+        $lock = $this->mutationLock();
+        $this->writeResolvedFile($relativePath, '', $stagedFile);
+    }
+
+    private function writeResolvedFile(string $relativePath, string $content, ?string $linkFrom = null): void
     {
         $path = $this->resolvePath($relativePath, true);
         $base = str_starts_with($relativePath, '_prompts/') ? $this->customPromptsPath : $this->previewPath;
@@ -327,8 +334,10 @@ CSS;
                 throw new RuntimeException('Cannot preserve website file ownership: ' . $relativePath);
             }
             if (!str_starts_with($relativePath, '_prompts/')) $this->workspace->invalidateDraft();
-            if (file_put_contents($temporary, $content) !== strlen($content)
-                || !chmod($temporary, $mode)
+            $filled = $linkFrom === null
+                ? file_put_contents($temporary, $content) === strlen($content)
+                : unlink($temporary) && @link($linkFrom, $temporary);
+            if (!$filled || !chmod($temporary, $mode)
                 || $this->resolvePath($relativePath, true) !== $path || !rename($temporary, $path)) {
                 throw new RuntimeException('Cannot write website file: ' . $relativePath);
             }

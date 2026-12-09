@@ -248,6 +248,8 @@ final class ChangeSetService
                         if (SitePathPolicy::type($file['path']) !== 'binary' && strlen($before[$file['path']]) > ChangeSetValidator::MAX_FILE_BYTES) {
                             throw new OperationException('size_limit','The original text exceeds the reviewable 1 MiB limit. Reduce it through Studio first.',['path'=>$file['path']]);
                         }
+                        // A direct site names media by inode, size and mtime: its original is retained as that same file.
+                        if (str_starts_with((string) $file['before_hash'],'stat:') && WorkspaceFiles::link($this->workspace->draftRoot(),$stageParent . '/before',$file['path'])) continue;
                         WorkspaceFiles::write($stageParent . '/before',$file['path'],$before[$file['path']]);
                         $retainedBytes += strlen($before[$file['path']]);
                     }
@@ -297,8 +299,8 @@ final class ChangeSetService
             if ($size === false || $size > $limit) throw new OperationException('content_conflict','Retained file size is missing or exceeds its qualified read limit.');
             $source = $binary ? null : file_get_contents($absolute,false,null,0,$limit+1);
             if ($source === false) throw new OperationException('host_capability_unavailable','Cannot read the retained source.');
-            $actualHash = $source === null ? hash_file('sha256',$absolute) : hash('sha256',$source);
-            if (!is_string($actualHash) || !hash_equals($hash,$actualHash)
+            // Retained media is checked by the identity its manifest recorded; a direct site records originals by inode, size and mtime.
+            if (!($source === null ? WorkspaceFiles::matches($absolute,$hash) : hash_equals($hash,hash('sha256',$source)))
                 || ($source !== null && (strlen($source) !== $size || !mb_check_encoding($source,'UTF-8')))) {
                 throw new OperationException('content_conflict','Retained file integrity verification failed.');
             }

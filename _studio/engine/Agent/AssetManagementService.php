@@ -18,15 +18,17 @@ final class AssetManagementService
         if ($method==='list') return $c::object(['category'=>['enum'=>['images','files','fonts','media','css','js']],
             'offset'=>$c::integer(500),'limit'=>['type'=>'integer','minimum'=>1,'maximum'=>100],'draft_version'=>$c::version()],[]);
         if ($method!=='prepare') throw new \InvalidArgumentException('Unknown asset operation.');
-        $hash=$c::nullable($c::hash());
+        // The asset list names a direct site's media by inode, size and mtime instead of its sha256.
+        $identity=['type'=>'string','pattern'=>'^(?:[a-f0-9]{64}|stat:[0-9]+-[0-9]+-[0-9]+)$'];
+        $hash=$c::nullable($identity);
         $variants=[
             $c::object(['type'=>['const'=>'folder'],'path'=>$c::path()]),
-            $c::object(['type'=>['const'=>'metadata'],'path'=>$c::path(),'expected_hash'=>$c::hash(),
+            $c::object(['type'=>['const'=>'metadata'],'path'=>$c::path(),'expected_hash'=>$identity,
                 'alt'=>$c::text(2000),'description'=>$c::text(4000)]),
-            $c::object(['type'=>['const'=>'move'],'path'=>$c::path(),'expected_hash'=>$c::hash(),
+            $c::object(['type'=>['const'=>'move'],'path'=>$c::path(),'expected_hash'=>$identity,
                 'destination'=>$c::path(),'rewrite_references'=>['const'=>true]]),
             $c::object(['type'=>['const'=>'replace'],'path'=>$c::path(),'expected_hash'=>$hash,'upload_id'=>$c::id('upload')]),
-            $c::object(['type'=>['const'=>'delete'],'path'=>$c::path(),'expected_hash'=>$c::hash(),
+            $c::object(['type'=>['const'=>'delete'],'path'=>$c::path(),'expected_hash'=>$identity,
                 'replacement_path'=>$c::nullable($c::path())]),
         ];
         return $c::object(['request_id'=>$c::requestId(),'base_draft_version'=>$c::version(),'intent'=>['oneOf'=>$variants]]);
@@ -103,7 +105,7 @@ final class AssetManagementService
             WorkspaceFiles::load($this->workspace,$before,[$path]);   // media is not read up front; this one file is
             $current=$before[$path]??null;
             if ($current!==null) $after[$path]=$current;   // $after was copied before the bytes were loaded
-            if (($current===null?null:hash('sha256',$current))!==$intent->expected_hash) throw new OperationException('content_conflict','This asset changed. Read its current hash and prepare again.');
+            if (!WorkspaceFiles::matches($this->workspace->resolveDraft($path,true),$intent->expected_hash)) throw new OperationException('content_conflict','This asset changed. Read its current hash and prepare again.');
             if ($intent->type!=='replace' && $current===null) throw new OperationException('invalid_path','This managed asset is missing.');
             $metadata=$catalog['assets'][$path]??self::metadata($path);
             if ($intent->type==='metadata') {

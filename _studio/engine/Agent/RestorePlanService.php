@@ -237,12 +237,12 @@ final class RestorePlanService
         for (; $index < $end; $index++) {
             $entry = $manifest['files'][$index];
             $this->policy->require($actor, $this->planScopes($plan));
-            $current = $this->hash($entry['domain'], $entry['path']);
+            $current = $this->hash($entry['domain'], $entry['path'], $entry['after_hash'], $entry['before_hash']);
             if ($current === $entry['after_hash']) continue;
             if ($current !== $entry['before_hash']) throw new OperationException('content_conflict', 'An affected file changed during restoration.');
             $content = $entry['after_hash'] === null ? null : $this->retainedBytes($plan['id'], 'candidate', $entry['domain'], $entry['path'], $entry['after_hash']);
             $this->write($entry['domain'], $entry['path'], $content);
-            if ($this->hash($entry['domain'], $entry['path']) !== $entry['after_hash']) throw new OperationException('host_capability_unavailable', 'Restored bytes failed verification.');
+            if ($this->hash($entry['domain'], $entry['path'], $entry['after_hash']) !== $entry['after_hash']) throw new OperationException('host_capability_unavailable', 'Restored bytes failed verification.');
             $this->hook('after_file', $operation + ['path' => $entry['path'], 'domain' => $entry['domain']]);
         }
         if ($index < count($manifest['files'])) return ['complete' => false, 'phase' => 'restore_files',
@@ -384,7 +384,7 @@ final class RestorePlanService
                 if (array_diff(array_keys($actual), array_keys($data['before']), array_keys($data['after']))) return false;
             }
             foreach ($data['before'] as $path => $hash) {
-                $current = $this->hash($name, $path);
+                $current = $this->hash($name, $path, $hash, $data['after'][$path] ?? null);
                 if ($current !== $hash && $current !== ($data['after'][$path] ?? null)) return false;
             }
         }
@@ -413,11 +413,11 @@ final class RestorePlanService
         foreach ($recovery['files'] as $entry) {
             if ($entry['domain']==='draft' && in_array('draft:permissions',$remaining,true)) continue;
             try {
-                $current = $this->hash($entry['domain'], $entry['path']);
+                $current = $this->hash($entry['domain'], $entry['path'], $entry['before_hash'], $entry['after_hash']);
                 if ($current !== $entry['before_hash'] && $current !== $entry['after_hash']) throw new \RuntimeException('Outside change requires explicit reconciliation.');
                 $content = $entry['before_hash'] === null ? null : $this->retainedBytes($recovery['plan_id'], 'before', $entry['domain'], $entry['path'], $entry['before_hash']);
                 $this->write($entry['domain'], $entry['path'], $content);
-                if ($this->hash($entry['domain'], $entry['path']) !== $entry['before_hash']) throw new \RuntimeException('Recovery did not match.');
+                if ($this->hash($entry['domain'], $entry['path'], $entry['before_hash']) !== $entry['before_hash']) throw new \RuntimeException('Recovery did not match.');
             } catch (\Throwable) { $remaining[] = $entry['domain'] . ':' . $entry['path']; }
         }
         foreach ($recovery['domains'] as $name => $data) {
@@ -565,20 +565,32 @@ final class RestorePlanService
         if ($domain === 'draft') {
             $expected = array_filter($hashes, fn($hash) => $hash !== null);
             ksort($expected, SORT_STRING);
-            // Compare what a snapshot holds: in direct mode read() leaves media unread, as in the reviewed manifest.
-            return WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace)) === $expected;
+            // Compare what a snapshot holds: in direct mode read() leaves media unread, as in the reviewed manifest;
+            // media an undo brings back is compared by its real bytes.
+            $actual = WorkspaceFiles::hashes(WorkspaceFiles::read($this->workspace));
+            $placeholder = hash('sha256', '');
+            foreach ($expected as $path => $hash) if (($actual[$path] ?? null) === $placeholder && $hash !== $placeholder) $actual[$path] = $this->hash($domain, $path, $hash);
+            return $actual === $expected;
         }
-        foreach (array_unique(array_merge(array_keys($hashes), $extra)) as $path) if ($this->hash($domain, $path) !== ($hashes[$path] ?? null)) return false;
+        foreach (array_unique(array_merge(array_keys($hashes), $extra)) as $path) if ($this->hash($domain, $path, $hashes[$path] ?? null) !== ($hashes[$path] ?? null)) return false;
         return true;
     }
 
-    private function hash(string $domain, string $path): ?string
+    /** A file's hash, compared against $expected: a direct site's media compares as the empty snapshot placeholder unless it holds expected real bytes. */
+    private function hash(string $domain, string $path, ?string ...$expected): ?string
     {
         $absolute = $domain === 'draft' ? $this->workspace->resolveDraft($path, true) : $this->workspace->resolvePublished($path, true);
         if (!file_exists($absolute)) return null;
         if (!is_file($absolute) || filesize($absolute) > SnapshotService::MAX_BYTES) throw new OperationException('invalid_path', 'A restoration target is not a bounded regular file.');
-        // Snapshots in direct mode hold media as an empty placeholder, so a present media file compares as one.
-        if ($domain === 'draft' && $this->workspace->isDirect() && WorkspaceFiles::isBulk($path)) return hash('sha256', '');
+        // Snapshots in direct mode hold media as an empty placeholder, so a present media file compares as one;
+        // only media an undo brings back has real bytes to compare, and only that file is read.
+        if ($domain === 'draft' && $this->workspace->isDirect() && WorkspaceFiles::isBulk($path)) {
+            $placeholder = hash('sha256', '');
+            $real = array_filter($expected, fn($hash) => $hash !== null && $hash !== $placeholder);
+            if ($real === []) return $placeholder;
+            $hash = hash_file('sha256', $absolute);
+            return in_array($hash, $real, true) ? $hash : $placeholder;
+        }
         return hash_file('sha256', $absolute);
     }
 

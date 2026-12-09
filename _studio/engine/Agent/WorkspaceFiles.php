@@ -156,6 +156,17 @@ final class WorkspaceFiles
         return $hashes;
     }
 
+    /** Whether a file has a recorded identity: null for absent, inode, size and mtime for a direct site's media, else its sha256. */
+    public static function matches(string $absolute, ?string $identity): bool
+    {
+        clearstatcache(true,$absolute);
+        if (!is_file($absolute) || is_link($absolute)) return $identity === null;
+        if ($identity === null) return false;
+        if (!str_starts_with($identity,'stat:')) return hash_file('sha256',$absolute) === $identity;
+        $stat = stat($absolute);
+        return $identity === 'stat:' . $stat['ino'] . '-' . $stat['size'] . '-' . $stat['mtime'];
+    }
+
     /** Where the remembered hashes of this site's media are kept. */
     public static function cacheFile(SiteWorkspace $workspace): string
     {

@@ -95,9 +95,8 @@ final class ChangeSetExecutor
             $entry=$manifest['files'][$index]; $path=$entry['path'];
             $this->policy->require($actor,array_values(array_unique($scopes)));
             $absolute=$this->workspace->resolveDraft($path,true);
-            $current=is_file($absolute)?hash_file('sha256',$absolute):null;
-            if ($current===$entry['after_hash']) continue;
-            if ($current!==$entry['before_hash']) throw new OperationException('content_conflict','An affected file changed during apply.',['path'=>$path]);
+            if (WorkspaceFiles::matches($absolute,$entry['after_hash'])) continue;
+            if (!WorkspaceFiles::matches($absolute,$entry['before_hash'])) throw new OperationException('content_conflict','An affected file changed during apply.',['path'=>$path]);
             if ($entry['after_hash']===null) {
                 $this->files->deleteFile($path);
             } else {
@@ -107,13 +106,12 @@ final class ChangeSetExecutor
                 if (!is_dir(dirname($absolute)) && !mkdir(dirname($absolute),0755,true)) throw new OperationException('host_capability_unavailable','Cannot create a draft directory.');
                 $this->files->writeExactFile($path,$content);
             }
-            $actual=is_file($absolute)?hash_file('sha256',$absolute):null;
-            if ($actual!==$entry['after_hash']) throw new OperationException('host_capability_unavailable','An applied file could not be verified.',['path'=>$path]);
+            if (!WorkspaceFiles::matches($absolute,$entry['after_hash'])) throw new OperationException('host_capability_unavailable','An applied file could not be verified.',['path'=>$path]);
             $this->hook('after_file',$operation+['path'=>$path]);
         }
         if ($index<count($manifest['files'])) return ['complete'=>false,'phase'=>'files',
             'checkpoint'=>['next_file'=>$index,'total_files'=>count($manifest['files'])],'recovery'=>$recovery];
-        if (WorkspaceFiles::treeHashes($this->workspace)!==$manifest['after']) throw new OperationException('content_conflict','The final workspace differs from the exact reviewed manifest.');
+        if ($this->manifestTree($manifest['files'])!==$manifest['after']) throw new OperationException('content_conflict','The final workspace differs from the exact reviewed manifest.');
         // A sealed editor save/compile may prove there are no changed bytes.
         // Its source preconditions were checked above; retain the receipt only.
         $projectionChanged=isset($manifest['projection'])
@@ -184,9 +182,22 @@ final class ChangeSetExecutor
             foreach (['before'=>'before','after'=>'draft'] as $side=>$directory) {
                 if ($entry[$side.'_hash']===null) continue;
                 $source=SiteWorkspace::resolveWithin($root.'/'.$directory,$entry['path']);
-                if (!is_file($source) || hash_file('sha256',$source)!==$entry[$side.'_hash']) throw new OperationException('content_conflict','Retained review or recovery bytes failed verification.',['path'=>$entry['path']]);
+                if (!WorkspaceFiles::matches($source,$entry[$side.'_hash'])) throw new OperationException('content_conflict','Retained review or recovery bytes failed verification.',['path'=>$entry['path']]);
             }
         }
+    }
+
+    /** The draft tree with each changed file named as the manifest side it matches; a direct site names media by inode, size and mtime. */
+    private function manifestTree(array $files): array
+    {
+        $tree=WorkspaceFiles::treeHashes($this->workspace);
+        foreach ($files as $entry) {
+            $path=$entry['path'];
+            if (!isset($tree[$path]) || in_array($tree[$path],[$entry['before_hash'],$entry['after_hash']],true)) continue;
+            $absolute=$this->workspace->resolveDraft($path,true);
+            foreach ([$entry['after_hash'],$entry['before_hash']] as $hash) if (WorkspaceFiles::matches($absolute,$hash)) { $tree[$path]=$hash; break; }
+        }
+        return $tree;
     }
 
     private function consistentPartialState(array $operation): bool
@@ -195,7 +206,7 @@ final class ChangeSetExecutor
         if (!$recovery) return true; // No writes were permitted before recovery capture.
         if (CanonicalJson::digest($this->db->query('SELECT * FROM pages ORDER BY id')) !== CanonicalJson::digest($recovery['pages'])
             || (isset($recovery['collection_indexes']) && CanonicalJson::digest($this->db->query('SELECT id, index_page_id FROM collections ORDER BY id')) !== CanonicalJson::digest($recovery['collection_indexes']))) return false;
-        $current=WorkspaceFiles::treeHashes($this->workspace);
+        $current=$this->manifestTree($recovery['files']??[]);
         foreach (array_unique(array_merge(array_keys($current),array_keys($recovery['before']),array_keys($recovery['after']))) as $path) {
             if (($current[$path]??null)!==($recovery['before'][$path]??null)
                 && ($current[$path]??null)!==($recovery['after'][$path]??null)) return false;
@@ -219,21 +230,19 @@ final class ChangeSetExecutor
             $path=$entry['path'];
             try {
                 $target=$this->workspace->resolveDraft($path,true);
-                $current=is_file($target)?hash_file('sha256',$target):null;
-                if ($current!==$entry['before_hash'] && $current!==$entry['after_hash']) {
-                    throw new \RuntimeException('Affected file contains unrelated changes.');
-                }
-                if ($current===$entry['before_hash']) continue;
+                if (WorkspaceFiles::matches($target,$entry['before_hash'])) continue;
+                if (!WorkspaceFiles::matches($target,$entry['after_hash'])) throw new \RuntimeException('Affected file contains unrelated changes.');
                 if ($entry['before_hash']===null) {
                     if (is_file($target)) $this->files->deleteFile($path);
                 } else {
                     $source=SiteWorkspace::resolveWithin($root.'/before',$path);
-                    $content=is_file($source)?file_get_contents($source):false;
-                    if ($content===false || hash('sha256',$content)!==$entry['before_hash']) throw new \RuntimeException('Original bytes unavailable.');
+                    if (!WorkspaceFiles::matches($source,$entry['before_hash'])) throw new \RuntimeException('Original bytes unavailable.');
                     if (!is_dir(dirname($target)) && !mkdir(dirname($target),0755,true)) throw new \RuntimeException('Cannot restore directory.');
-                    $this->files->writeExactFile($path,$content);
+                    // A direct site names media by inode, size and mtime: the retained original itself goes back in place.
+                    if (str_starts_with($entry['before_hash'],'stat:')) $this->files->placeExactFile($path,$source);
+                    else $this->files->writeExactFile($path,file_get_contents($source));
                 }
-                if ((is_file($target)?hash_file('sha256',$target):null)!==$entry['before_hash']) throw new \RuntimeException('Restore verification failed.');
+                if (!WorkspaceFiles::matches($target,$entry['before_hash'])) throw new \RuntimeException('Restore verification failed.');
             } catch (\Throwable) { $remaining[]=$path; }
         }
         try {
