@@ -29,6 +29,9 @@
     # Block form definition files (expose spam protection config)
     RewriteRule ^assets/forms/.*\.json$ - [F,L]
 
+    # The Studio's own notes for the AI (owner decisions, open points) are not for visitors
+    RewriteRule ^assets/data/(memory|design-intelligence)\.json$ - [F,L]
+
     # Block asset data JSON (site config) — uncomment if needed
     # RewriteRule ^assets/data/.*\.json$ - [F,L]
 
