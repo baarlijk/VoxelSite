@@ -29,6 +29,7 @@ class ResponseParser
     /** Allowed file path patterns */
     private const ALLOWED_PATTERNS = [
         '/^[a-zA-Z0-9_-]+\.php$/',                     // Root PHP page files
+        '/^(?!assets\/)(?:[a-zA-Z0-9][a-zA-Z0-9_-]*\/)+[a-zA-Z0-9_-]+\.php$/', // Pages in folders, such as blog/2026-04/x.php
         '/^_partials\/[a-zA-Z0-9_.-]+\.php$/',          // Shared partials (header, footer, nav)
         '/^assets\/css\/[a-zA-Z0-9_.-]+\.css$/',        // CSS files
         '/^assets\/js\/[a-zA-Z0-9_.-]+\.js$/',          // JS files

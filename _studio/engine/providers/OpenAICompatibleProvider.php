@@ -461,7 +461,8 @@ class OpenAICompatibleProvider implements AIProviderInterface
 
         if ($httpCode === 429) throw new RuntimeException('rate_limited');
         if ($httpCode === 401) throw new RuntimeException('invalid_api_key');
-        if ($httpCode >= 500) throw new RuntimeException('provider_unavailable');
+        // HTTP 0: nothing answered at the server URL, as when the local AI bridge is not running.
+        if ($httpCode >= 500 || $httpCode === 0) throw new RuntimeException('provider_unavailable');
 
         if ($httpCode !== 200 && empty($fullResponse)) {
             $decodedError = json_decode($errorBody, true);

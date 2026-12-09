@@ -128,6 +128,10 @@ class FileManager
         if (file_exists($stylePath) && filesize($stylePath) > 50) {
             return;
         }
+        // A site that does not link style.css, such as one styled with Bootstrap, gets none.
+        if (!$this->siteUses('/assets/css/style.css')) {
+            return;
+        }
 
         // Extract font and color hints from generated preview files
         $bgColor = '#ffffff';
@@ -1206,6 +1210,21 @@ SAFETY;
         $this->writeResolvedFile('assets/js/icon-resolver.js', (string) file_get_contents($source));
     }
 
+    /** True when a PHP file of the site, outside _studio and assets, contains $needle. */
+    private function siteUses(string $needle): bool
+    {
+        $files = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+            new \RecursiveDirectoryIterator($this->workspace->draftRoot(), \FilesystemIterator::SKIP_DOTS),
+            static fn(\SplFileInfo $f) => $f->isDir()
+                ? !in_array($f->getFilename(), ['_studio', 'assets', '_data', '_submissions', '.git'], true)
+                : $f->getExtension() === 'php'
+        ));
+        foreach ($files as $file) {
+            if (str_contains((string) file_get_contents($file->getPathname()), $needle)) return true;
+        }
+        return false;
+    }
+
     /**
      * Inject icon-resolver.js into _partials/footer.php.
      *
@@ -1215,6 +1234,10 @@ SAFETY;
      */
     public function injectIconResolverIntoFooter(): void
     {
+        // Only a site with Lucide placeholders needs the resolver.
+        if (!$this->siteUses('data-lucide')) {
+            return;
+        }
         $lock = $this->mutationLock();
         // 1. Try partial-based: inject into _partials/footer.php
         $footerPath = $this->resolvePath('_partials/footer.php', true);

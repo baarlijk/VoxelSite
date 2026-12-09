@@ -542,7 +542,7 @@ export async function apiStream(endpoint, body, callbacks = {}) {
       // No data at all — likely a timeout or network issue
       onError({
         code: 'stream_error',
-        message: 'Could not connect to the AI. Check your internet connection and API key, then try again.',
+        message: 'Could not reach the Studio server. Check your connection, then try again.',
       });
     }
   }
