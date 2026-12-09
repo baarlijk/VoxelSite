@@ -548,11 +548,14 @@ CSS;
         // Nav partial: structural fixes for mobile menu.
         // 1. Move #mobile-menu outside <header> (backdrop-filter trap)
         // 2. Ensure a close button exists inside the menu
-        // 3. Ensure minimal CSS safety net in style.css
+        // 3. Ensure minimal CSS safety net in style.css, which styles the
+        //    .mobile-menu class: a menu found only by its id never gets it.
         if ($path === '_partials/nav.php' && str_contains($content, 'mobile-menu')) {
             $content = $this->fixMobileMenuPlacement($content);
             $content = $this->ensureMobileMenuCloseButton($content);
-            $this->ensureMobileNavCss();
+            if (preg_match('/class="[^"]*\bmobile-menu\b/', $content)) {
+                $this->ensureMobileNavCss();
+            }
         }
 
         // PHP/HTML: Normalize data-lucide icon names.
