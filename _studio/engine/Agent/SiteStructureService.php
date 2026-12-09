@@ -122,12 +122,15 @@ final class SiteStructureService
             $navSource=$after['_partials/nav.php']??'';$nav=NavLinksParser::parse($navSource);
             if (in_array($intent->type,['url','move','delete'],true)) {
                 $graph=(new SiteGraphIndexer($this->db,$this->snapshotFiles($before),false))->buildGraph();
-                if ($graph->toArray()['warnings']) throw new OperationException('invalid_schema','Some includes or links cannot be resolved safely. Review these source files before changing routes.',['warnings'=>$graph->toArray()['warnings']]);
+                // A route change cannot rewrite a link PHP builds, so it waits. A deletion only leaves such a link pointing at
+                // a missing page: the panel lists these links before the owner confirms, and a snapshot keeps the page.
+                if ($intent->type!=='delete' && $graph->toArray()['warnings']) throw new OperationException('invalid_schema','Some includes or links cannot be resolved safely. Review these source files before changing routes.',['warnings'=>$graph->toArray()['warnings']]);
                 if ($nav===null) {
                     // Deleting an unlisted page does not require rewriting legacy
                     // navigation. Any literal or canonical reference still blocks.
-                    $safeLegacyDelete=$intent->type==='delete'&&$navSource!==''&&!NavLinksParser::hasNavLinksBlock($navSource)
-                        &&PageService::removeReferencesFromSource($navSource,'_partials/nav.php',$slug,'#')===$navSource;
+                    // A site without _partials/nav.php keeps its menu in files the graph above already covers.
+                    $safeLegacyDelete=$intent->type==='delete'&&($navSource===''||!NavLinksParser::hasNavLinksBlock($navSource)
+                        &&PageService::removeReferencesFromSource($navSource,'_partials/nav.php',$slug,'#')===$navSource);
                     if(!$safeLegacyDelete)throw new OperationException('invalid_schema','Normalize the navigation before changing routes.');
                 }
             }
