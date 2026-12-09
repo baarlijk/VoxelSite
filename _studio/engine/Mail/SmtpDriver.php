@@ -309,6 +309,12 @@ class SmtpDriver implements MailDriverInterface
         if (!isset($headerKeys['date'])) {
             $lines[] = 'Date: ' . date('r');
         }
+        if (!isset($headerKeys['message-id'])) {
+            // Spam filters penalise a missing Message-ID; use the sender's domain.
+            $sender = (string) ($headerKeys['from'] ?? $this->username);
+            $domain = preg_match('/@([A-Za-z0-9.-]+)/', $sender, $m) ? $m[1] : 'localhost';
+            $lines[] = 'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $domain . '>';
+        }
         if (!isset($headerKeys['to'])) {
             $lines[] = 'To: ' . $to;
         }
