@@ -171,19 +171,14 @@
   }
 
   // ── Robust form selector ──
-  // Matches action="/submit.php", action='/submit.php', and variations
-  // with trailing slashes or query strings.
-  var forms = document.querySelectorAll(
-    'form[data-voxelsite-preview-form], form[action="/submit.php"], form[action=\'/submit.php\'], form[action="/submit.php/"], form[action="/submit.php?"]'
-  );
-  // Fallback: also match forms whose action attribute contains submit.php
-  if (forms.length === 0) {
-    forms = document.querySelectorAll('form');
-    forms = Array.prototype.filter.call(forms, function(f) {
-      var action = (f.getAttribute('action') || '').replace(/^https?:\/\/[^/]+/, '');
-      return action === '/submit.php' || action === '/submit.php/' || action.startsWith('/submit.php?');
-    });
-  }
+  // Matches action="/submit.php" with a trailing slash or query string, and the same handler under a language prefix
+  // ("/en/submit.php" on a translated page of a multilingual site).
+  var SUBMIT_ACTION = /^(\/[a-z]{2}(-[a-z0-9]{2,8})?)?\/submit\.php(\/|\?|$)/;
+  var forms = Array.prototype.filter.call(document.querySelectorAll('form'), function(f) {
+    if (f.hasAttribute('data-voxelsite-preview-form')) return true;
+    var action = (f.getAttribute('action') || '').replace(/^https?:\/\/[^/]+/, '');
+    return SUBMIT_ACTION.test(action);
+  });
 
   // ── Preview detection (scoped to Studio only) ──
   // Only block submissions when inside the Studio preview iframe,
