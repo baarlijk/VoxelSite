@@ -1189,7 +1189,8 @@ switch ($method) {
                 ],
             ];
 
-            $tools[] = [
+            // The owner can switch form submissions by agents off per site (Studio > Forms).
+            if (!class_exists('\\VoxelSite\\FormGuard') || \VoxelSite\FormGuard::mcpEnabled()) $tools[] = [
                 'name' => 'submit_form',
                 'description' => 'Submit data to a form. Validates against the form schema before storing.',
                 'inputSchema' => [
@@ -1351,6 +1352,27 @@ switch ($method) {
             case 'submit_form':
                 $validator = new \VoxelSite\FormValidator();
                 $fid = $args['form_id'] ?? '';
+                $fGuarded = class_exists('\\VoxelSite\\FormGuard');
+                // Counted refusals through MCP (Studio > Forms, the server's health page); never stored or mailed.
+                $fReject = static function (string $reason) use ($fid): void {
+                    if (!class_exists('\\VoxelSite\\FormGuard')) return;
+                    try {
+                        $rDir = $_SERVER['DOCUMENT_ROOT'] . '/_data';
+                        if (!is_dir($rDir)) return;
+                        $rDb = new \PDO('sqlite:' . $rDir . '/submissions.db');
+                        $rDb->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+                        (new \VoxelSite\FormGuard($rDb, ''))->reject(preg_replace('/[^a-z0-9_-]/', '', (string) $fid), $reason, 'mcp');
+                    } catch (\Throwable $e) {}
+                };
+                if ($fGuarded && !\VoxelSite\FormGuard::mcpEnabled()) {
+                    $fReject('mcp_disabled');
+                    echo json_encode([
+                        'jsonrpc' => '2.0',
+                        'error' => ['code' => -32601, 'message' => 'Form submission through MCP is turned off for this site. Use the form on the website instead.'],
+                        'id' => $id,
+                    ]);
+                    break;
+                }
                 $fSchema = $validator->loadSchema($fid);
                 if (!$fSchema) {
                     echo json_encode([
@@ -1394,6 +1416,7 @@ switch ($method) {
                 $rlRead->execute([$ipAddress, $fid, $windowStart]);
                 $rlRow = $rlRead->fetch(\PDO::FETCH_ASSOC);
                 if ($rlRow && (int) $rlRow['count'] >= $maxPerHour) {
+                    $fReject('rate_limit');
                     $retryAfter = max(1, 3600 - ((int) date('i') * 60 + (int) date('s')));
                     echo json_encode([
                         'jsonrpc' => '2.0',
@@ -1437,10 +1460,13 @@ switch ($method) {
                             $fResult['valid'] = false;
                             $fResult['errors'][$fName] = \VoxelSite\FormGuard::message($fProblem, 'en');
                             try { (new \VoxelSite\FormGuard($sDb, ''))->reject($fid, $fProblem, 'mcp'); } catch (\Throwable $e) {}
+                            $fEmailRefused = true;
                         }
                     }
                 }
                 if (!$fResult['valid']) {
+                    // An e-mail refusal was counted above with its own reason; anything else is invalid data.
+                    if (empty($fEmailRefused)) $fReject('invalid_data');
                     echo json_encode([
                         'jsonrpc' => '2.0',
                         'result' => ['content' => [['type' => 'text', 'text' => json_encode(['success' => false, 'errors' => $fResult['errors']], JSON_UNESCAPED_UNICODE)]]],

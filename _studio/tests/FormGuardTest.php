@@ -96,7 +96,10 @@ $g->reject('contact', 'captcha_missing');
 $g->reject('contact', 'honeypot');
 $g->reject('waitlist', 'email_disposable', 'mcp');
 $sum = FormGuard::rejectionSummary($root);
-fgCheck(($sum['contact']['total'] ?? 0) === 3 && ($sum['contact']['reasons']['captcha_missing'] ?? 0) === 2 && ($sum['waitlist']['total'] ?? 0) === 1, 'Rejections are counted per form and reason');
+fgCheck(($sum['contact']['total'] ?? 0) === 3 && ($sum['contact']['reasons']['captcha_missing'] ?? 0) === 2 && !isset($sum['waitlist']), 'Rejections are counted per form and reason');
+// Through MCP: counted apart from the web forms, with the submissions that came in that way.
+$mcp = FormGuard::mcpSummary($root);
+fgCheck($mcp['rejected'] === 1 && $mcp['rejected_24h'] === 1 && ($mcp['reasons']['email_disposable'] ?? 0) === 1 && $mcp['submissions'] === 0, 'Refusals through MCP are counted apart');
 fgCheck((int) $file->query('SELECT COUNT(*) FROM sqlite_master WHERE name = \'submissions\'')->fetchColumn() === 0, 'A rejection stores no submission');
 unlink($root . '/_data/submissions.db'); rmdir($root . '/_data'); rmdir($root);
 

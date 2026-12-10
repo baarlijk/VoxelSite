@@ -674,14 +674,28 @@ final class PreviewRenderer
     //  VE-002: Source Address Annotation
     // ═══════════════════════════════════════════
 
-    /** The top-level JSON files of a direct site's _data folder, for pages that read them. */
-    private static function copySiteData(string $source, string $target): void
+    /**
+     * The site's own data files from a direct site's _data folder, for pages that read them (JSON lists, PHP arrays such
+     * as `require __DIR__ . '/_data/posts.php'`, CSV, YAML). Databases, submissions, uploads, keys and hidden files
+     * stay out: only plain files with a data extension are copied, never a link.
+     */
+    private static function copySiteData(string $source, string $target, int $depth = 0): void
     {
-        if (is_link($source) || !is_dir($source)) return;
+        if ($depth > 4 || is_link($source) || !is_dir($source)) return;
+        $skipFolders = ['uploads', 'submissions', '_submissions', 'backups', 'cache', 'sessions', 'secrets', 'private'];
+        $extensions = ['json', 'php', 'csv', 'tsv', 'yaml', 'yml', 'xml', 'txt', 'md'];
         foreach (scandir($source) as $name) {
+            if ($name === '' || $name[0] === '.') continue;
             $file = $source . '/' . $name;
-            if (!str_ends_with(strtolower($name), '.json') || is_link($file) || !is_file($file)) continue;
-            if (!is_dir($target) && !mkdir($target, 0700)) throw new \RuntimeException('Cannot create temporary preview directory.');
+            if (is_link($file)) continue;
+            if (is_dir($file)) {
+                if (in_array(strtolower($name), $skipFolders, true)) continue;
+                self::copySiteData($file, $target . '/' . $name, $depth + 1);
+                continue;
+            }
+            $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+            if (!is_file($file) || !in_array($extension, $extensions, true) || preg_match('/(secret|password|credential|token|(^|[._-])keys?([._-]|$))/i', $name)) continue;
+            if (!is_dir($target) && !mkdir($target, 0700, true)) throw new \RuntimeException('Cannot create temporary preview directory.');
             if (!copy($file, $target . '/' . $name)) throw new \RuntimeException('Cannot copy preview site data.');
         }
     }
@@ -711,11 +725,16 @@ final class PreviewRenderer
                 foreach (scandir($sourceDir) as $name) {
                     if ($name === '.' || $name === '..' || ($relative === '' && in_array($name, ['assets', '.htaccess', '.user.ini'], true))) continue;
                     if ($siteFolder && ($name[0] === '.' || ($relative === '' && in_array($name, $engineFolders, true)))) {
-                        // Pages may read the site's own JSON data (lists, settings); the databases and submissions stay out.
+                        // Pages may read the site's own data files (lists, settings); the databases and submissions stay out.
                         if ($relative === '' && $name === '_data') self::copySiteData($previewDir . '/_data', $tempDir . '/_data');
                         continue;
                     }
                     $path = $relative === '' ? $name : $relative . '/' . $name;
+                    // A translated data folder (en/_data/posts.json) is read the same way as the site's own.
+                    if ($siteFolder && $name === '_data' && is_dir($sourceDir . '/' . $name)) {
+                        self::copySiteData(\VoxelSite\SiteWorkspace::resolveWithin($previewDir, $path), $tempDir . '/' . $path);
+                        continue;
+                    }
                     if ($siteFolder && is_file($sourceDir . '/' . $name) && !in_array(\VoxelSite\Agent\SitePathPolicy::type($path), ['page', 'partial'], true)) continue;
                     $source = \VoxelSite\SiteWorkspace::resolveWithin($previewDir, $path);
                     $target = $tempDir . '/' . $path;
@@ -798,7 +817,10 @@ final class PreviewRenderer
         $source = preg_replace_callback(
             '/\b(include|require|include_once|require_once)\s+[\'"]((_partials\/)?[a-zA-Z0-9_\-\/]+\.php)[\'"]\s*;/',
             function ($m) use (&$source) {
+                [$m, $offset] = self::matchWithOffset($m);
                 $file = $m[2];
+                // An include whose value is used (`$rows = require ...;`) is an expression: markers there break the PHP.
+                if (!self::startsStatement($source, $offset)) return $m[0];
                 // Guard: if this include is already wrapped in markers, skip it
                 $pos = strpos($source, $m[0]);
                 if ($pos !== false && $pos > 0) {
@@ -807,7 +829,7 @@ final class PreviewRenderer
                 }
                 return "echo '<!-- vx:partial:start:{$file} -->'; {$m[0]} echo '<!-- vx:partial:end:{$file} -->';";
             },
-            $source
+            $source, -1, $count, PREG_OFFSET_CAPTURE
         ) ?? $source;
 
         // 3. include __DIR__ . '/nav.php'
@@ -815,7 +837,9 @@ final class PreviewRenderer
         $source = preg_replace_callback(
             '/\b(include|require|include_once|require_once)\s+__DIR__\s*\.\s*[\'"]\/([a-zA-Z0-9_\-]+\.php)[\'"]\s*;/',
             function ($m) use ($basePath, &$source) {
+                [$m, $offset] = self::matchWithOffset($m);
                 $file = $basePath . $m[2];
+                if (!self::startsStatement($source, $offset)) return $m[0];
                 // Guard: if this include is already wrapped in markers, skip it
                 $pos = strpos($source, $m[0]);
                 if ($pos !== false && $pos > 0) {
@@ -824,10 +848,25 @@ final class PreviewRenderer
                 }
                 return "echo '<!-- vx:partial:start:{$file} -->'; {$m[0]} echo '<!-- vx:partial:end:{$file} -->';";
             },
-            $source
+            $source, -1, $count, PREG_OFFSET_CAPTURE
         ) ?? $source;
 
         return $source;
+    }
+
+    /** preg_replace_callback with PREG_OFFSET_CAPTURE: the plain match groups and the offset of the whole match. */
+    private static function matchWithOffset(array $match): array
+    {
+        return [array_map(static fn($group) => is_array($group) ? $group[0] : $group, $match), (int) ($match[0][1] ?? 0)];
+    }
+
+    /** True when an include at this offset begins a statement (after ;, {, }, :, an opening tag, or at the start). */
+    private static function startsStatement(string $source, int $offset): bool
+    {
+        $before = rtrim(substr($source, 0, $offset));
+        if ($before === '') return true;
+        if (preg_match('/(<\?php|<\?)$/i', $before)) return true;
+        return in_array(substr($before, -1), [';', '{', '}', ':'], true);
     }
 
     /**

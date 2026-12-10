@@ -8,6 +8,11 @@
  *    Studio settings (`forms.captcha_secret`, never in git), not with the public site key in the page.
  *  - An e-mail check like advanced_email_validation: syntax, an MX record for the domain, no disposable address.
  *
+ * Agents can also submit through the site's MCP endpoint (/mcp.php, tool submit_form): no puzzle there (agents do not
+ * solve one), but the same e-mail checks and the hourly limit. The owner can switch that channel off per site
+ * (Studio > Forms, setting `forms.mcp_submissions`); submissions and refusals through MCP are counted apart
+ * (mcpSummary), so misuse shows up in the Studio and on the server's health page.
+ *
  * A rejected submission never reaches the inbox or the notification mail; it is only counted (table
  * form_rejections in _data/submissions.db), and the Studio shows that count per form. Messages for the visitor come in
  * the language of the page (nl, en, de, sv, el; English otherwise).
@@ -352,7 +357,8 @@ final class FormGuard
             if (!$exists) {
                 return [];
             }
-            $stmt = $db->prepare('SELECT form_id, reason, COUNT(*) AS n FROM form_rejections WHERE created_at >= ? GROUP BY form_id, reason');
+            // The web forms' spam count; refusals through MCP are counted apart (mcpSummary).
+            $stmt = $db->prepare("SELECT form_id, reason, COUNT(*) AS n FROM form_rejections WHERE created_at >= ? AND source <> 'mcp' GROUP BY form_id, reason");
             $stmt->execute([date('c', time() - $days * 86400)]);
             $out = [];
             foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
@@ -365,6 +371,73 @@ final class FormGuard
         } catch (\Throwable) {
             return [];
         }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    //  Submissions by AI agents (MCP, tool submit_form)
+    // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /** The Studio setting that allows form submissions through MCP; on unless the owner switched it off. */
+    public const MCP_SETTING = 'forms.mcp_submissions';
+
+    /** Whether agents may submit forms through MCP on this site. A settings store that cannot be read means on. */
+    public static function mcpEnabled(?Settings $settings = null): bool
+    {
+        try {
+            $settings ??= new Settings();
+            return $settings->get(self::MCP_SETTING, true) !== false;
+        } catch (\Throwable) {
+            return true;
+        }
+    }
+
+    public static function setMcpEnabled(bool $enabled, ?Settings $settings = null): void
+    {
+        $settings ??= new Settings();
+        $settings->set(self::MCP_SETTING, $enabled);
+        $settings->set(self::MCP_SETTING . '_changed_at', date('c'));
+    }
+
+    /**
+     * Submissions and refusals through MCP: over the last $days days and the last 24 hours, with the refusal reasons.
+     * Reads _data/submissions.db of the site; zeros when there is none yet.
+     *
+     * @return array{submissions:int, rejected:int, reasons:array<string,int>, submissions_24h:int, rejected_24h:int, last_at:?string}
+     */
+    public static function mcpSummary(string $siteRoot, int $days = 30): array
+    {
+        $out = ['submissions' => 0, 'rejected' => 0, 'reasons' => [], 'submissions_24h' => 0, 'rejected_24h' => 0, 'last_at' => null];
+        $file = $siteRoot . '/_data/submissions.db';
+        if (!is_file($file)) {
+            return $out;
+        }
+        try {
+            $db = new \PDO('sqlite:' . $file);
+            $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+            $tables = $db->query("SELECT name FROM sqlite_master WHERE type='table'")->fetchAll(\PDO::FETCH_COLUMN);
+            $since = date('c', time() - $days * 86400);
+            $day = date('c', time() - 86400);
+            if (in_array('submissions', $tables, true)) {
+                $stmt = $db->prepare("SELECT COUNT(*), SUM(created_at >= ?), MAX(created_at) FROM submissions WHERE source = 'mcp' AND created_at >= ?");
+                $stmt->execute([$day, $since]);
+                [$total, $recent, $last] = $stmt->fetch(\PDO::FETCH_NUM);
+                $out['submissions'] = (int) $total;
+                $out['submissions_24h'] = (int) $recent;
+                $out['last_at'] = $last ?: null;
+            }
+            if (in_array('form_rejections', $tables, true)) {
+                $stmt = $db->prepare("SELECT reason, COUNT(*), SUM(created_at >= ?) FROM form_rejections WHERE source = 'mcp' AND created_at >= ? GROUP BY reason");
+                $stmt->execute([$day, $since]);
+                foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as [$reason, $n, $recent]) {
+                    $out['reasons'][(string) $reason] = (int) $n;
+                    $out['rejected'] += (int) $n;
+                    $out['rejected_24h'] += (int) $recent;
+                }
+            }
+        } catch (\Throwable) {
+            // A summary is best effort; the Studio then shows zeros.
+        }
+        return $out;
     }
 
     // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────

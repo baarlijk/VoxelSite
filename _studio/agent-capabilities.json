@@ -142,8 +142,8 @@
     },
     {
       "path": "_studio/api/endpoints/forms.php",
-      "sha256": "c8e975ac1767b121b6c91e6163dd72c05083659a2b93d39457d4ebf76fb41732",
-      "note": "Reconciled current branch mapping against focused shared-service evidence; implemented rows still need qualification. zwerm: list and detail add the spam-protection rejection counts (FormGuard::rejectionSummary), read-only."
+      "sha256": "d246122509a00f516adf5d208ccee3929200c15cbc04a621287c6b46bfd0a076",
+      "note": "Reconciled current branch mapping against focused shared-service evidence; implemented rows still need qualification. zwerm: list and detail add the spam-protection rejection counts (FormGuard::rejectionSummary), read-only. zwerm: the list adds the MCP channel (FormGuard::mcpSummary, owner switch PUT /forms/mcp)."
     },
     {
       "path": "_studio/api/endpoints/install.php",
@@ -3461,6 +3461,34 @@
         ],
         "boundary": null,
         "evidence": "docs/mcp/evidence/t18-business.json"
+      }
+    },
+    {
+      "id": "studio.put.forms.mcp",
+      "surface": "studio",
+      "method": "PUT",
+      "route": "/forms/mcp",
+      "handler": "_studio/api/endpoints/forms.php",
+      "branch": "default",
+      "current_roles": [
+        "owner"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "live_write"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "zwerm: the owner switches form submission by AI agents through the public MCP endpoint (submit_form) on or off for the site (setting forms.mcp_submissions).",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "live_write",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "interactive_owner_or_session_flow"
       }
     },
     {

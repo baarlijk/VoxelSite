@@ -4,7 +4,7 @@
  * Form list, form detail, submissions list, submission detail panel.
  */
 
-import { studioUrl } from '../../api.js';
+import { studioUrl, api as studioApi } from '../../api.js';
 import { formsActionsApi as api } from '../forms-actions-api.js';
 import { icons } from '../icons.js';
 import { escapeHtml, formatRelativeTime } from '../helpers.js';
@@ -71,6 +71,7 @@ async function loadForms() {
   }
 
   container.innerHTML = `
+    ${renderMcpPanel(data.mcp)}
     <div class="flex flex-col gap-4">
       ${forms.map(form => `
         <a href="#/forms/${encodeURIComponent(form.id)}" class="vs-form-card" data-form-id="${escapeHtml(form.id)}">
@@ -95,6 +96,84 @@ async function loadForms() {
       `).join('')}
     </div>
   `;
+  bindMcpSwitch(data.mcp);
+}
+
+/** Why submissions through MCP were refused, for the tooltip. */
+const MCP_REASONS = {
+  mcp_disabled: 'channel switched off',
+  rate_limit: 'too many from one address',
+  invalid_data: 'missing or invalid fields',
+  email_syntax: 'invalid e-mail',
+  email_mx: 'e-mail domain takes no mail',
+  email_disposable: 'disposable e-mail',
+};
+
+/**
+ * Form submission by AI agents through the site's MCP endpoint (tool submit_form): the owner's switch and a count of
+ * submissions and refusals that is kept apart from the web forms. Agents get no captcha; the e-mail checks and the
+ * hourly limit per address still apply.
+ */
+function renderMcpPanel(mcp) {
+  if (!mcp) return '';
+  const reasons = Object.entries(mcp.reasons || {});
+  const refusedTitle = reasons.length
+    ? 'Refused, not stored or mailed: ' + reasons.map(([k, n]) => `${MCP_REASONS[k] || k}: ${n}`).join(', ')
+    : 'Refused submissions through MCP are counted, not stored or mailed.';
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const state = mcp.enabled ? 'On' : 'Off';
+  return `
+    <div class="vs-form-card" id="forms-mcp-panel" style="cursor: default; margin-bottom: 16px; align-items: center;">
+      <div class="vs-form-card-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><path d="M9 14h.01"/><path d="M15 14h.01"/></svg>
+      </div>
+      <div class="vs-form-card-body">
+        <div class="vs-form-card-name">Submissions by AI agents (MCP)</div>
+        <div class="vs-form-card-desc" style="-webkit-line-clamp: 3;">${mcp.endpoint
+          ? 'AI assistants can fill in your forms through this site\'s MCP endpoint (/mcp.php). There is no captcha for them; the e-mail checks and the hourly limit per address still apply.'
+          : 'This site has no MCP endpoint yet (it comes with the site data); the switch applies as soon as it has one.'}</div>
+        <div class="vs-form-card-meta" id="forms-mcp-meta">
+          <span>${state}</span>
+          <span class="vs-form-card-dot">·</span>
+          <span title="Stored submissions that came in through MCP in the last 30 days (${mcp.submissions_24h} in the last 24 hours)">${plural(mcp.submissions, 'submission')} via MCP</span>
+          <span class="vs-form-card-dot">·</span>
+          <span title="${escapeHtml(refusedTitle)} (${mcp.rejected_24h} in the last 24 hours)">${mcp.rejected} refused</span>
+          <span class="vs-form-card-dot">·</span>
+          <span>last 30 days</span>
+        </div>
+      </div>
+      <div class="vs-form-card-right">
+        <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--vs-text-secondary); cursor: ${mcp.can_change ? 'pointer' : 'not-allowed'};"
+               title="${mcp.can_change ? 'Allow or refuse form submissions by AI agents on this site' : 'Only the site owner can change this'}">
+          <input type="checkbox" id="forms-mcp-switch" role="switch" ${mcp.enabled ? 'checked' : ''} ${mcp.can_change ? '' : 'disabled'}
+                 aria-label="Accept form submissions by AI agents through MCP">
+          <span>Accept</span>
+        </label>
+      </div>
+    </div>
+  `;
+}
+
+function bindMcpSwitch(mcp) {
+  const input = document.getElementById('forms-mcp-switch');
+  if (!input || !mcp?.can_change) return;
+  input.addEventListener('change', async () => {
+    if (demoGuard() || viewerGuard()) { input.checked = !input.checked; return; }
+    const enabled = input.checked;
+    input.disabled = true;
+    const { ok, data, error } = await studioApi.put('/forms/mcp', { enabled });
+    input.disabled = false;
+    if (!ok) {
+      input.checked = !enabled;
+      showToast(error?.message || 'Could not change form submission by AI agents.', 'error');
+      return;
+    }
+    const on = data?.mcp?.enabled !== false;
+    input.checked = on;
+    const label = document.querySelector('#forms-mcp-meta span');
+    if (label) label.textContent = on ? 'On' : 'Off';
+    showToast(on ? 'AI agents can submit your forms again.' : 'Form submission by AI agents is off.', 'success');
+  });
 }
 
 /**

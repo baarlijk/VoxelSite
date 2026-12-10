@@ -179,6 +179,7 @@ $routes = [
 
     // Forms & Submissions
     ['GET',    '/forms',                                      'forms.php',       true],
+    ['PUT',    '/forms/mcp',                                  'forms.php',       true],
     ['GET',    '/forms/:formId',                              'forms.php',       true],
     ['GET',    '/forms/:formId/submissions',                  'forms.php',       true],
     ['GET',    '/forms/:formId/submissions/export',           'forms.php',       true],

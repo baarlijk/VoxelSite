@@ -13,7 +13,17 @@ try {
         // Submissions the spam protection refused (captcha, honeypot, e-mail checks) in the last 30 days: counted, never stored
         $rejected=\VoxelSite\FormGuard::rejectionSummary(getenv('VS_TEST_DOC_ROOT')?:dirname(__DIR__,3),30);
         foreach($forms as $id=>&$form){$form['rejected']=$rejected[$id]['total']??0;}unset($form);
-        jsonResponse(['ok'=>true,'data'=>['forms'=>array_values($forms),'total_unread'=>$inboxAllowed?array_sum(array_column($counts,'unread')):null,'inbox_access'=>$inboxAllowed,'rejected_total'=>array_sum(array_column($rejected,'total'))]]);return;
+        // Submissions by AI agents through the site's MCP endpoint (tool submit_form): the owner's switch and their own count.
+        $siteRoot=getenv('VS_TEST_DOC_ROOT')?:dirname(__DIR__,3);
+        $mcp=['enabled'=>\VoxelSite\FormGuard::mcpEnabled(),'endpoint'=>is_file($siteRoot.'/mcp.php'),'can_change'=>(($_REQUEST['_user']['role']??'')==='owner')]+\VoxelSite\FormGuard::mcpSummary($siteRoot,30);
+        jsonResponse(['ok'=>true,'data'=>['forms'=>array_values($forms),'total_unread'=>$inboxAllowed?array_sum(array_column($counts,'unread')):null,'inbox_access'=>$inboxAllowed,'rejected_total'=>array_sum(array_column($rejected,'total')),'mcp'=>$mcp]]);return;
+    }
+    if($method==='PUT'&&$path==='/forms/mcp') {
+        if((($_REQUEST['_user']['role']??'')!=='owner')){jsonResponse(['ok'=>false,'error'=>['code'=>'forbidden','message'=>'Only the site owner can change form submission by AI agents.']],403);return;}
+        $body=getJsonBody();
+        if(!is_array($body)||!is_bool($body['enabled']??null)){jsonResponse(['ok'=>false,'error'=>['code'=>'invalid_input','message'=>'Send {"enabled": true|false}.']],422);return;}
+        \VoxelSite\FormGuard::setMcpEnabled($body['enabled']);
+        jsonResponse(['ok'=>true,'data'=>['mcp'=>['enabled'=>\VoxelSite\FormGuard::mcpEnabled()]]]);return;
     }
     if($method==='GET'&&$formId!==null&&!str_contains($path,'/submissions')) {
         $form=$services->forms->get($actor,(object)['source'=>'published','form_id'=>$formId]);$stats=null;
