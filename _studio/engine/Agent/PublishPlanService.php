@@ -281,8 +281,10 @@ final class PublishPlanService
         $files->ensureShippedNavigation();$files->ensureShippedIconResolver();
         $static=dirname(__DIR__,2).'/static';
         if (glob($candidate.'/assets/forms/*.json')) {
-            // A direct site keeps the Studio's own submit.php, which fills the Studio inbox; the standalone handler is for exports.
-            $shipped=['form-handler.js'=>'assets/js/form-handler.js']+($this->workspace->isDirect()?[]:['submit-standalone.php'=>'submit.php']);
+            // The published site runs next to its Studio, so it keeps the Studio's own submit.php: messages reach the
+            // Studio inbox and notifications go through the Studio's mailer. A direct site already has it in place; a
+            // release gets the copy in _studio/static. The standalone handler (JSON files, best-effort mail()) is for exports.
+            $shipped=['form-handler.js'=>'assets/js/form-handler.js']+($this->workspace->isDirect()?[]:['submit.php'=>'submit.php']);
             foreach($shipped as $from=>$to) {
                 WorkspaceFiles::write($candidate,$to,$this->staticBytes($static.'/'.$from));
             }

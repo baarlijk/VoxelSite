@@ -26,7 +26,8 @@ final class PublicationDiffService
     {
         JsonSchema::validate($input,self::inputSchema());
         $this->policy->require($actor,['site:read','files:read','assets:read','forms:read']);
-        $lock=SiteMutationLock::acquire($this->workspace->mutationLockPath(),$this->db);
+        // A reader: wait briefly while the preview's own requests hold the lock (Studio polls this beside the preview).
+        $lock=SiteMutationLock::acquireWithin(8.0,$this->workspace->mutationLockPath(),$this->db);
         $this->workspace->assertReady();$state=$this->workspace->status();
         $summary=WorkspaceFiles::summary($this->workspace);$hashes=$summary['hashes'];$sizes=$summary['sizes'];unset($summary);
         try{$managed=$this->publish->publishedManifest();}catch(OperationException $error){
