@@ -25,7 +25,7 @@
     "interactive_owner_or_session_flow": "Initial owner bootstrap, private workspace activation, current-session account flows, fresh owner approval/secret reveal, and owner takeover recovery require an interactive owner/session. An MCP credential is not a session or proof of fresh human approval.",
     "public_interface": "Published visitor data/tool discovery, generated public MCP, visitor Action manifests and demo-only responses retain their separately documented interface. Existing REST visitor-tool routes still require their REST credential. They are not aliases for private draft management capabilities; public responses and exports exclude authoring memory and private diagnostics.",
     "existing_product_restriction": "The shipped Studio explicitly refuses this operation; preserving that refusal is the parity contract, not a missing capability.",
-    "host_server_integration": "Redirects (_data/redirects.map, read by the web server) and the SEO report (.seo/rapport.json, written weekly by zwerm-seo) belong to the hosting server's own tooling on zwerm. The Studio is their owner-facing surface; they are not part of the provider-free MCP."
+    "host_server_integration": "Redirects (_data/redirects.map, read by the web server), the SEO report (.seo/rapport.json, written weekly by zwerm-seo) and the translation of multilingual sites (.vertaling/, run by zwerm-vertaal) belong to the hosting server's own tooling on zwerm. The Studio is their owner-facing surface; they are not part of the provider-free MCP."
   },
   "unshipped": [
     {
@@ -284,6 +284,11 @@
       "path": "_studio/api/endpoints/seo.php",
       "sha256": "57ad275419a3cd3a6f165c7d67a520ef06ddc1e04abdf24152a86ea952569c6e",
       "note": "zwerm: read-only SEO report and a check request file, host_server_integration boundary."
+    },
+    {
+      "path": "_studio/api/endpoints/talen.php",
+      "sha256": "1b244eb56a57e37730a4665cb67971a8084a3fd7410dc4dac431e7d05884bc51",
+      "note": "zwerm: Languages view of a multilingual site, host_server_integration boundary."
     }
   ],
   "operations": [
@@ -12344,6 +12349,151 @@
       "provider_dependent": false,
       "service_seams": [],
       "notes": "Asks the server for a new SEO check (a request file the server picks up).",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "prepare",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "host_server_integration"
+      }
+    },
+    {
+      "id": "studio.get.talen",
+      "surface": "studio",
+      "method": "GET",
+      "route": "/talen",
+      "handler": "_studio/api/endpoints/talen.php",
+      "branch": "default",
+      "current_roles": [
+        "owner",
+        "editor"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "read"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "Reads the translation state, notes, files and rounds of a multilingual site.",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "read",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "host_server_integration"
+      }
+    },
+    {
+      "id": "studio.get.talen.ronde",
+      "surface": "studio",
+      "method": "GET",
+      "route": "/talen/ronde",
+      "handler": "_studio/api/endpoints/talen.php",
+      "branch": "default",
+      "current_roles": [
+        "owner",
+        "editor"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "read"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "Reads one translation round report.",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "read",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "host_server_integration"
+      }
+    },
+    {
+      "id": "studio.put.talen.notities",
+      "surface": "studio",
+      "method": "PUT",
+      "route": "/talen/notities",
+      "handler": "_studio/api/endpoints/talen.php",
+      "branch": "default",
+      "current_roles": [
+        "owner",
+        "editor"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "live_write"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "Saves the translation notes or review checklist (sha check); the server translates with them.",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "live_write",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "host_server_integration"
+      }
+    },
+    {
+      "id": "studio.post.talen.fout",
+      "surface": "studio",
+      "method": "POST",
+      "route": "/talen/fout",
+      "handler": "_studio/api/endpoints/talen.php",
+      "branch": "default",
+      "current_roles": [
+        "owner",
+        "editor"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "live_write"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "Records a reported translation error as a decision and lint rule in the notes.",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "live_write",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "host_server_integration"
+      }
+    },
+    {
+      "id": "studio.post.talen.opnieuw",
+      "surface": "studio",
+      "method": "POST",
+      "route": "/talen/opnieuw",
+      "handler": "_studio/api/endpoints/talen.php",
+      "branch": "default",
+      "current_roles": [
+        "owner",
+        "editor"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "prepare"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "Asks the server to translate files again (a request file).",
       "mcp": {
         "status": "boundary",
         "milestone": "M5",
