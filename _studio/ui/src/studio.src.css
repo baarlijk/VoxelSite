@@ -13560,3 +13560,42 @@ select.vx-form-input {
 .vs-seo-page-head a:hover { text-decoration: underline; }
 .vs-seo-page-title { font-size: var(--text-xs); color: var(--vs-text-tertiary); margin-top: 2px; }
 #vs-seo .vs-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+
+/* ═══════════════════════════════════════════ */
+/*  AUTHORS (sites with zwerm-auteur)         */
+/* ═══════════════════════════════════════════ */
+
+.vs-auth-tips { margin: 0; padding-left: 18px; list-style: disc; display: flex; flex-direction: column; gap: 6px; font-size: var(--text-sm); line-height: 1.55; color: var(--vs-text-secondary); }
+.vs-auth-tips strong { color: var(--vs-text-primary); font-weight: 600; }
+.vs-auth-head { display: flex; gap: 20px; align-items: flex-start; }
+.vs-auth-photo-col { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: none; width: 128px; text-align: center; }
+.vs-auth-photo {
+  width: 112px; height: 112px; border-radius: 50%; overflow: hidden; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--vs-bg-raised); border: 1px solid var(--vs-border-subtle);
+  font-size: 28px; font-weight: 600; color: var(--vs-text-tertiary);
+}
+.vs-auth-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vs-auth-photo-sm { width: 40px; height: 40px; font-size: 13px; }
+.vs-auth-fields { flex: 1; min-width: 0; }
+.vs-auth-bio { height: auto; min-height: 76px; padding: 8px 12px; resize: vertical; line-height: 1.5; }
+.vs-auth-fields textarea.vs-input { height: auto; padding-top: 8px; padding-bottom: 8px; }
+.vs-auth-more > summary { cursor: pointer; font-size: var(--text-xs); font-weight: 500; color: var(--vs-text-secondary); }
+.vs-auth-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--vs-border-subtle); }
+.vs-auth-default { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--vs-text-secondary); cursor: pointer; }
+.vs-auth-preview { display: flex; align-items: center; gap: 10px; margin-right: auto; padding: 6px 12px 6px 6px; border-radius: var(--radius-full); background: var(--vs-bg-raised); font-size: var(--text-xs); line-height: 1.35; color: var(--vs-text-secondary); }
+.vs-auth-link { color: var(--vs-accent); font-weight: 600; text-decoration: underline; }
+.vs-auth-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 12px 0; background: var(--vs-bg-base, var(--vs-bg-surface)); }
+.vs-auth-bar > .vs-lang-help { margin: 0 0 0 auto; }
+.vs-auth-crop { position: relative; overflow: hidden; margin: 0 auto 12px; border-radius: var(--radius-md); background: #111; touch-action: none; cursor: grab; user-select: none; }
+.vs-auth-crop:active { cursor: grabbing; }
+.vs-auth-crop img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.vs-auth-crop-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.45); pointer-events: none; }
+.vs-auth-zoom { display: flex; align-items: center; gap: 10px; font-size: var(--text-xs); color: var(--vs-text-secondary); }
+.vs-auth-zoom input { flex: 1; }
+#vs-authors .vs-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+@media (max-width: 640px) {
+  .vs-auth-head { flex-direction: column; align-items: stretch; }
+  .vs-auth-photo-col { width: auto; flex-direction: row; text-align: left; }
+  .vs-auth-photo { width: 80px; height: 80px; }
+}

@@ -36,6 +36,7 @@ import { renderFormsView, renderFormDetailView } from './src/views/forms.js';
 import { renderLanguagesView } from './src/views/languages.js';
 import { renderRedirectsView } from './src/views/redirects.js';
 import { renderSeoView } from './src/views/seo.js';
+import { renderAuthorsView } from './src/views/authors.js';
 import { renderTeamView, renderTeamModals } from './src/views/team.js';
 import { renderAssetsView } from './src/views/assets.js';
 import { renderDesignsView, confirmNewDesign, showSaveDesignModal } from './src/views/designs.js';
@@ -101,6 +102,7 @@ const NAV_GROUPS = [
       { route: 'seo',      label: 'SEO' },
       { route: 'redirects', label: 'Redirects', roles: ['owner', 'editor'] },
       { route: 'languages', label: 'Languages', roles: ['owner', 'editor'], multilingual: true },
+      { route: 'authors',  label: 'Authors',  roles: ['owner', 'editor'], authors: true },
       { route: 'actions',  label: 'Actions' },
       { route: 'designs',  label: 'Designs',  roles: ['owner', 'editor'] },
     ],
@@ -109,10 +111,12 @@ const NAV_GROUPS = [
 
 /**
  * Whether a route is visible for a role. Routes marked `multilingual` only
- * exist on a site that is translated into other languages (.vertaling/).
+ * exist on a site that is translated into other languages (.vertaling/); routes marked
+ * `authors` only on a site with author profiles (zwerm-auteur, _partials/auteurs.php).
  */
 function routeVisible(r, role) {
-  return (!r.roles || r.roles.includes(role)) && (!r.multilingual || store.get('multilingual') === true);
+  return (!r.roles || r.roles.includes(role)) && (!r.multilingual || store.get('multilingual') === true)
+    && (!r.authors || store.get('authors') === true);
 }
 
 /** localStorage key prefix for persisting last-visited route per group */
@@ -239,6 +243,7 @@ const MOBILE_NAV_ICONS = {
   languages: 'languages',
   seo:      'seo',
   redirects: 'redirects',
+  authors:  'user',
   actions:  'zap',
   designs:  'palette',
   'site-map': 'globe',
@@ -393,6 +398,7 @@ async function init() {
     store.set('siteName', sessionResult.data.site_name || '');
     store.set('aiConfigured', sessionResult.data.ai_configured === true);
     store.set('multilingual', sessionResult.data.multilingual === true);
+    store.set('authors', sessionResult.data.authors === true);
   });
 
   // Update document title with site name
@@ -441,6 +447,7 @@ async function init() {
     .on('languages',         () => renderApp())
     .on('seo',               () => renderApp())
     .on('redirects',         () => renderApp())
+    .on('authors',           () => renderApp())
     .on('notes',             () => renderApp())
     .on('board',             () => renderApp())
     .on('actions',           () => renderApp())
@@ -971,6 +978,8 @@ function renderPageContent(route, params) {
       return renderSeoView();
     case 'redirects':
       return (role === 'owner' || role === 'editor') ? renderRedirectsView() : renderAccessDenied();
+    case 'authors':
+      return (role === 'owner' || role === 'editor') && store.get('authors') === true ? renderAuthorsView() : renderAccessDenied();
     case 'actions':
       return renderActionsView();
     case 'actions/:actionId':

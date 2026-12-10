@@ -314,6 +314,8 @@ if ($method === 'GET' && $path === '/auth/session') {
             'ai_configured' => \VoxelSite\AiSetup::configured($settings),
             // A site in more languages (zwerm-vertaal) gets the Languages view.
             'multilingual' => is_file(dirname(__DIR__, 3) . '/.vertaling/talen.json'),
+            // A site with author profiles (zwerm-auteur) gets the Authors view; in Studio mode the draft may have them first.
+            'authors' => is_file(dirname(__DIR__, 3) . '/_partials/auteurs.php') || is_file(dirname(__DIR__, 2) . '/preview/_partials/auteurs.php'),
         ],
     ]);
     return;
