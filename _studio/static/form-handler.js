@@ -15,6 +15,8 @@
  *    CDN), solved in the background once the visitor starts on the form.
  *    The honeypot and timing fields in the form stay.
  *  - Texts in the language of the page (<html lang>: nl, en, de, sv, el)
+ *  - A form with data-vx-own-submit is sent by the site's own script: it gets
+ *    the captcha only (form.vxCaptcha: ready() resolves when solved, reset())
  */
 (function() {
   'use strict';
@@ -106,7 +108,11 @@
     if (isDarkBackground(form)) box.classList.add('dark');
     var anchor = btn;
     while (anchor.parentNode && anchor.parentNode !== form) anchor = anchor.parentNode;
-    if (anchor.parentNode === form) form.insertBefore(box, anchor); else form.appendChild(box);
+    // Before the row with the button; after it when the button shares its row with a field (an inline sign-up form)
+    var inline = anchor !== btn && anchor.querySelector && anchor.querySelector('input:not([type="hidden"]):not([type="submit"]), select, textarea');
+    if (anchor.parentNode !== form) form.appendChild(box);
+    else if (inline) form.insertBefore(box, anchor.nextSibling);
+    else form.insertBefore(box, anchor);
 
     var endpoint = '/submit.php';
     try { endpoint = new URL(form.getAttribute('action') || '/submit.php', window.location.href).pathname; } catch (_) {}
@@ -355,6 +361,10 @@
     }
     var submitBtn = form.querySelector('[type="submit"]');
     var captcha = submitBtn ? attachCaptcha(form, submitBtn) : null;
+    // A form the site sends with its own script (data-vx-own-submit) gets only the captcha and the language field;
+    // that script awaits form.vxCaptcha.ready() before sending and calls form.vxCaptcha.reset() on captcha_reset.
+    form.vxCaptcha = captcha;
+    if (form.hasAttribute('data-vx-own-submit')) return;
 
     // Create an aria-live region for screen readers
     var liveRegion = document.createElement('div');
