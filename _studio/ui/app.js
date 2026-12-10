@@ -34,6 +34,8 @@ import { renderSettingsView, loadSettings, confirmUnsavedChanges, bindSettingsEv
 import { renderActionsView, renderActionDetailView } from './src/views/actions.js';
 import { renderFormsView, renderFormDetailView } from './src/views/forms.js';
 import { renderLanguagesView } from './src/views/languages.js';
+import { renderRedirectsView } from './src/views/redirects.js';
+import { renderSeoView } from './src/views/seo.js';
 import { renderTeamView, renderTeamModals } from './src/views/team.js';
 import { renderAssetsView } from './src/views/assets.js';
 import { renderDesignsView, confirmNewDesign, showSaveDesignModal } from './src/views/designs.js';
@@ -96,6 +98,8 @@ const NAV_GROUPS = [
     routes: [
       { route: 'assets',   label: 'Assets' },
       { route: 'forms',    label: 'Forms' },
+      { route: 'seo',      label: 'SEO' },
+      { route: 'redirects', label: 'Redirects', roles: ['owner', 'editor'] },
       { route: 'languages', label: 'Languages', roles: ['owner', 'editor'], multilingual: true },
       { route: 'actions',  label: 'Actions' },
       { route: 'designs',  label: 'Designs',  roles: ['owner', 'editor'] },
@@ -233,6 +237,8 @@ const MOBILE_NAV_ICONS = {
   assets:  'image',
   forms:   'inbox',
   languages: 'languages',
+  seo:      'seo',
+  redirects: 'redirects',
   actions:  'zap',
   designs:  'palette',
   'site-map': 'globe',
@@ -260,8 +266,8 @@ function getMobileNavItems() {
     return [{ route: 'more', label: 'More', icon: 'ellipsis' }];
   }
 
-  const items = activeGroup.routes
-    .filter(r => routeVisible(r, role) && !DESKTOP_ONLY_ROUTES.includes(r.route))
+  const items = mobileGroupRoutes(activeGroup, role)
+    .slice(0, MOBILE_NAV_MAX_TABS)
     .map(r => ({
       route: r.route,
       label: r.label,
@@ -270,6 +276,20 @@ function getMobileNavItems() {
 
   items.push({ route: 'more', label: 'More', icon: 'ellipsis' });
   return items;
+}
+
+/** A phone has room for four tabs plus More; further tabs of the group are listed in the More sheet. */
+const MOBILE_NAV_MAX_TABS = 4;
+
+function mobileGroupRoutes(group, role) {
+  return group.routes.filter(r => routeVisible(r, role) && !DESKTOP_ONLY_ROUTES.includes(r.route));
+}
+
+/** Tabs of the active group that did not fit in the bottom bar. */
+function getMobileOverflowRoutes() {
+  const role = store.get('user')?.role;
+  const group = NAV_GROUPS.find(g => g.id === getGroupForRoute(store.get('route')));
+  return group ? mobileGroupRoutes(group, role).slice(MOBILE_NAV_MAX_TABS) : [];
 }
 
 /**
@@ -419,6 +439,8 @@ async function init() {
     .on('forms',             () => renderApp())
     .on('forms/:formId',     () => renderApp())
     .on('languages',         () => renderApp())
+    .on('seo',               () => renderApp())
+    .on('redirects',         () => renderApp())
     .on('notes',             () => renderApp())
     .on('board',             () => renderApp())
     .on('actions',           () => renderApp())
@@ -945,6 +967,10 @@ function renderPageContent(route, params) {
       return renderFormDetailView(params.formId);
     case 'languages':
       return (role === 'owner' || role === 'editor') && store.get('multilingual') === true ? renderLanguagesView() : renderAccessDenied();
+    case 'seo':
+      return renderSeoView();
+    case 'redirects':
+      return (role === 'owner' || role === 'editor') ? renderRedirectsView() : renderAccessDenied();
     case 'actions':
       return renderActionsView();
     case 'actions/:actionId':
@@ -2255,7 +2281,8 @@ function renderMobileNav() {
     if (item.route === 'more') {
       // More is "active" when we're on a utility route (settings, profile, team)
       // that doesn't belong to any workspace group.
-      const moreActive = !getGroupForRoute(route);
+      const moreActive = !getGroupForRoute(route)
+        || getMobileOverflowRoutes().some(r => route === r.route || route.startsWith(r.route + '/'));
       return `
         <button class="vs-mobile-nav-item ${moreActive ? 'vs-mobile-nav-item-active' : ''}" id="btn-mobile-more" aria-label="More" aria-haspopup="dialog" aria-controls="mobile-more-sheet" aria-expanded="false">
           ${icons[item.icon] || icons.layoutGrid}
@@ -2287,8 +2314,13 @@ function renderMobileMoreSheet() {
   const role = user?.role;
   const theme = store.get('theme');
 
-  // Items not in the bottom nav
-  let overflowHtml = '';
+  // Items not in the bottom nav: first the tabs of this group that did not fit
+  let overflowHtml = getMobileOverflowRoutes().map(r => `
+      <a href="#/${r.route}" class="vs-mobile-more-item" data-mobile-more-nav>
+        ${icons[MOBILE_NAV_ICONS[r.route]] || icons.layoutGrid} ${r.label}
+      </a>
+    `).join('');
+  if (overflowHtml) overflowHtml += '<div class="vs-mobile-more-divider"></div>';
 
   if (role === 'owner') {
     overflowHtml += `

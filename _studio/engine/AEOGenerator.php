@@ -1414,6 +1414,21 @@ switch ($method) {
 
                 // Validate using shared FormValidator
                 $fResult = $validator->validate($fSchema, $fData);
+                // E-mail fields: syntax, an MX record, no disposable domain, as on the web form (FormGuard). A refused
+                // submission is counted for the Studio, never stored or mailed.
+                if ($fResult['valid'] && class_exists('\\VoxelSite\\FormGuard')) {
+                    foreach ($fSchema['fields'] as $fField) {
+                        $fName = (string) ($fField['name'] ?? '');
+                        $fValue = $fData[$fName] ?? null;
+                        if ($fName === '' || !is_string($fValue) || trim($fValue) === '' || !\VoxelSite\FormGuard::isEmailField($fField)) continue;
+                        $fProblem = \VoxelSite\FormGuard::emailProblem($fValue);
+                        if ($fProblem !== null) {
+                            $fResult['valid'] = false;
+                            $fResult['errors'][$fName] = \VoxelSite\FormGuard::message($fProblem, 'en');
+                            try { (new \VoxelSite\FormGuard($sDb, ''))->reject($fid, $fProblem, 'mcp'); } catch (\Throwable $e) {}
+                        }
+                    }
+                }
                 if (!$fResult['valid']) {
                     echo json_encode([
                         'jsonrpc' => '2.0',

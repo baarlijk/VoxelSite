@@ -9,9 +9,160 @@
  *  - Success redirect support (from schema success_redirect)
  *  - Non-AJAX fallback banners (form_success / form_error query params)
  *  - Loading state on submit button
+ *  - Spam protection on every form: a Friendly Captcha puzzle (widget
+ *    friendly-challenge, served from /_studio/static/friendly-challenge/,
+ *    the puzzle made and verified by submit.php on this site; nothing from a
+ *    CDN), solved in the background once the visitor starts on the form.
+ *    The honeypot and timing fields in the form stay.
+ *  - Texts in the language of the page (<html lang>: nl, en, de, sv, el)
  */
 (function() {
   'use strict';
+
+  // ── Texts in the language of the page ──
+  var TEXTS = {
+    en: { sending: 'Sending…', waiting: 'One moment: the spam check is finishing…', check: 'Spam check',
+      preview: '<strong>Preview</strong> — forms are not sent from the preview. On the live site this form works.',
+      errors: 'There are errors in the form. Correct the marked fields and try again.',
+      generic: 'Something went wrong. Please try again.', network: 'No connection. Check your internet connection and try again.',
+      server: 'The server gave an unexpected answer (HTTP {status}). Please try again.', sent: 'Your message has been sent.',
+      failed: 'The spam check could not finish. Reload the page and try again.' },
+    nl: { sending: 'Versturen…', waiting: 'Even geduld: de controle tegen spam is bijna klaar…', check: 'Controle tegen spam',
+      preview: '<strong>Preview</strong> — vanuit de preview worden formulieren niet verstuurd. Op de live site werkt dit formulier wel.',
+      errors: 'Er staan fouten in het formulier. Verbeter de gemarkeerde velden en probeer het opnieuw.',
+      generic: 'Er ging iets mis. Probeer het opnieuw.', network: 'Geen verbinding. Controleer je internetverbinding en probeer het opnieuw.',
+      server: 'De server gaf een onverwacht antwoord (HTTP {status}). Probeer het opnieuw.', sent: 'Je bericht is verstuurd.',
+      failed: 'De controle tegen spam kon niet worden afgerond. Laad de pagina opnieuw en probeer het nog eens.' },
+    de: { sending: 'Wird gesendet…', waiting: 'Einen Moment: Die Spam-Prüfung ist gleich fertig…', check: 'Spam-Prüfung',
+      preview: '<strong>Vorschau</strong> — aus der Vorschau werden keine Formulare gesendet. Auf der Live-Website funktioniert dieses Formular.',
+      errors: 'Das Formular enthält Fehler. Korrigiere die markierten Felder und versuche es noch einmal.',
+      generic: 'Etwas ist schiefgelaufen. Bitte versuche es noch einmal.', network: 'Keine Verbindung. Prüfe deine Internetverbindung und versuche es noch einmal.',
+      server: 'Der Server hat unerwartet geantwortet (HTTP {status}). Bitte versuche es noch einmal.', sent: 'Deine Nachricht wurde gesendet.',
+      failed: 'Die Spam-Prüfung konnte nicht abgeschlossen werden. Lade die Seite neu und versuche es noch einmal.' },
+    sv: { sending: 'Skickar…', waiting: 'Ett ögonblick: spamkontrollen är snart klar…', check: 'Spamkontroll',
+      preview: '<strong>Förhandsvisning</strong> — formulär skickas inte från förhandsvisningen. På den publicerade webbplatsen fungerar formuläret.',
+      errors: 'Formuläret innehåller fel. Rätta de markerade fälten och försök igen.',
+      generic: 'Något gick fel. Försök igen.', network: 'Ingen anslutning. Kontrollera din internetanslutning och försök igen.',
+      server: 'Servern gav ett oväntat svar (HTTP {status}). Försök igen.', sent: 'Ditt meddelande har skickats.',
+      failed: 'Spamkontrollen kunde inte slutföras. Ladda om sidan och försök igen.' },
+    el: { sending: 'Αποστολή…', waiting: 'Μια στιγμή: ο έλεγχος για spam ολοκληρώνεται…', check: 'Έλεγχος για spam',
+      preview: '<strong>Προεπισκόπηση</strong> — οι φόρμες δεν αποστέλλονται από την προεπισκόπηση. Στον δημοσιευμένο ιστότοπο η φόρμα λειτουργεί.',
+      errors: 'Η φόρμα έχει λάθη. Διόρθωσε τα σημειωμένα πεδία και δοκίμασε ξανά.',
+      generic: 'Κάτι πήγε στραβά. Δοκίμασε ξανά.', network: 'Δεν υπάρχει σύνδεση. Έλεγξε τη σύνδεσή σου στο διαδίκτυο και δοκίμασε ξανά.',
+      server: 'Ο διακομιστής απάντησε απροσδόκητα (HTTP {status}). Δοκίμασε ξανά.', sent: 'Το μήνυμά σου στάλθηκε.',
+      failed: 'Ο έλεγχος για spam δεν ολοκληρώθηκε. Φόρτωσε ξανά τη σελίδα και δοκίμασε πάλι.' }
+  };
+  var LANG = ((document.documentElement.getAttribute('lang') || 'en').toLowerCase().slice(0, 2));
+  if (!TEXTS[LANG]) LANG = 'en';
+  var T = TEXTS[LANG];
+
+  // ── Friendly Captcha (puzzle and check on this site, see submit.php) ──
+  var CAPTCHA_SCRIPT = '/_studio/static/friendly-challenge/widget.min.js?v=0.9.20';
+  var CAPTCHA_SITEKEY = 'lokaal';
+  var _captchaLoad = null;
+  function loadCaptchaScript() {
+    if (window.friendlyChallenge && window.friendlyChallenge.WidgetInstance) return Promise.resolve();
+    if (_captchaLoad) return _captchaLoad;
+    _captchaLoad = new Promise(function(resolve, reject) {
+      var s = document.createElement('script');
+      s.src = CAPTCHA_SCRIPT;
+      s.async = true;
+      s.onload = function() { resolve(); };
+      s.onerror = function() { _captchaLoad = null; reject(new Error('captcha script')); };
+      document.head.appendChild(s);
+    });
+    return _captchaLoad;
+  }
+
+  // Dark form background: the widget's own dark theme keeps its text readable.
+  function isDarkBackground(el) {
+    while (el && el.nodeType === 1) {
+      var bg = window.getComputedStyle(el).backgroundColor || '';
+      var m = bg.match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/);
+      if (m && (m[4] === undefined || parseFloat(m[4]) > 0.5)) {
+        var lum = (0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) / 255;
+        return lum < 0.45;
+      }
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  /**
+   * Put the captcha on a form, before the row with the submit button. Returns a controller with
+   * solution() (the current value), ready() (a promise for a solution) and reset().
+   */
+  function attachCaptcha(form, btn) {
+    var box = document.createElement('div');
+    box.className = 'frc-captcha vx-captcha';
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', T.check);
+    box.setAttribute('aria-live', 'polite');
+    box.dataset.attached = '1';          // the widget's own auto-setup leaves it to us
+    box.dataset.lang = LANG;
+    box.dataset.sitekey = CAPTCHA_SITEKEY;
+    box.dataset.start = 'focus';
+    box.style.cssText = 'margin:0.25rem 0 0.75rem;';
+    if (isDarkBackground(form)) box.classList.add('dark');
+    var anchor = btn;
+    while (anchor.parentNode && anchor.parentNode !== form) anchor = anchor.parentNode;
+    if (anchor.parentNode === form) form.insertBefore(box, anchor); else form.appendChild(box);
+
+    var endpoint = '/submit.php';
+    try { endpoint = new URL(form.getAttribute('action') || '/submit.php', window.location.href).pathname; } catch (_) {}
+
+    var widget = null, waiters = [], failed = false;
+    function settle(ok) {
+      var list = waiters; waiters = [];
+      list.forEach(function(w) { ok ? w.resolve() : w.reject(new Error('captcha')); });
+    }
+    var controller = {
+      element: box,
+      solution: function() {
+        var input = box.querySelector('input[name="frc-captcha-solution"]');
+        return input ? input.value : '';
+      },
+      solved: function() {
+        var v = controller.solution();
+        return v !== '' && v.charAt(0) !== '.';
+      },
+      ready: function(timeoutMs) {
+        if (controller.solved()) return Promise.resolve();
+        return new Promise(function(resolve, reject) {
+          var w = { resolve: resolve, reject: reject };
+          waiters.push(w);
+          setTimeout(function() {
+            var i = waiters.indexOf(w);
+            if (i >= 0) { waiters.splice(i, 1); reject(new Error('timeout')); }
+          }, timeoutMs || 90000);
+          loadCaptchaScript().then(function() {
+            if (!widget) return;
+            var v = controller.solution();
+            if (failed || v === '' || v === '.UNSTARTED' || v === '.EXPIRED' || v === '.ERROR') {
+              failed = false;
+              if (v === '.EXPIRED' || v === '.ERROR') widget.reset();
+              widget.start();
+            }
+          }, function() { settle(false); });
+        });
+      },
+      reset: function() { if (widget) { failed = false; widget.reset(); } }
+    };
+
+    loadCaptchaScript().then(function() {
+      widget = new window.friendlyChallenge.WidgetInstance(box, {
+        startMode: 'focus',
+        language: LANG,
+        sitekey: CAPTCHA_SITEKEY,
+        puzzleEndpoint: endpoint,
+        doneCallback: function() { settle(true); },
+        errorCallback: function() { failed = true; settle(false); }
+      });
+      // The visitor already pressed send while the script was loading
+      if (waiters.length) widget.start();
+    }, function() { settle(false); /* script unavailable: the server will say what is missing */ });
+    return controller;
+  }
 
   // ── Robust form selector ──
   // Matches action="/submit.php", action='/submit.php', and variations
@@ -194,6 +345,17 @@
 
   // ── Bind AJAX submission to each form ──
   Array.prototype.forEach.call(forms, function(form) {
+    // The language of the page, so submit.php answers in it
+    if (!form.querySelector('input[name="_lang"]')) {
+      var langField = document.createElement('input');
+      langField.type = 'hidden';
+      langField.name = '_lang';
+      langField.value = LANG;
+      form.appendChild(langField);
+    }
+    var submitBtn = form.querySelector('[type="submit"]');
+    var captcha = submitBtn ? attachCaptcha(form, submitBtn) : null;
+
     // Create an aria-live region for screen readers
     var liveRegion = document.createElement('div');
     liveRegion.setAttribute('aria-live', 'polite');
@@ -216,13 +378,35 @@
         notice.className = 'form-preview-notice';
         notice.setAttribute('role', 'status');
         notice.style.cssText = 'margin-top:1rem;padding:1rem 1.25rem;background:#fffbeb;border:2px solid #f59e0b;border-radius:10px;color:#92400e;font-size:0.9rem;line-height:1.5;';
-        notice.innerHTML = '<strong>Preview Mode</strong> — Form submissions are disabled in the preview.<br>Publish your site to enable form submissions.';
+        notice.innerHTML = T.preview;
         btn.after(notice);
         return;
       }
 
-      btn.textContent = 'Sending...';
       btn.disabled = true;
+
+      // Clear an earlier form-level message
+      form.querySelectorAll('.vx-form-message').forEach(function(el) { el.remove(); });
+
+      // The captcha must be solved before sending; it usually is by the time the visitor clicks.
+      if (captcha && !captcha.solved()) {
+        btn.textContent = T.sending;
+        liveRegion.textContent = T.waiting;
+        try {
+          await captcha.ready();
+        } catch (_) {
+          var cErr = createFieldError(T.failed, null, form);
+          cErr.classList.add('vx-form-message');
+          cErr.style.setProperty('margin-top', '1rem', 'important');
+          btn.parentNode.insertBefore(cErr, btn.nextSibling);
+          btn.textContent = origText;
+          btn.disabled = false;
+          liveRegion.textContent = T.failed;
+          return;
+        }
+      }
+
+      btn.textContent = T.sending;
 
       // Clear previous errors + reset field styling
       form.querySelectorAll('.field-error').forEach(function(el) { el.remove(); });
@@ -248,7 +432,7 @@
           // since the server accepted the submission
           data = { success: true };
         } else {
-          throw new Error('Server returned an unexpected response (HTTP ' + res.status + '). Please try again.');
+          throw new Error(T.server.replace('{status}', res.status));
         }
 
         if (data.success) {
@@ -292,8 +476,9 @@
           successDiv.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
           // Announce to screen readers
-          liveRegion.textContent = data.message || 'Form submitted successfully.';
+          liveRegion.textContent = data.message || T.sent;
         } else if (data.errors) {
+          if (data.captcha_reset && captcha) captcha.reset();
           var firstErrorField = null;
           Object.entries(data.errors).forEach(function(entry) {
             var field = entry[0], msg = entry[1];
@@ -336,19 +521,23 @@
           btn.disabled = false;
 
           // Announce to screen readers
-          liveRegion.textContent = 'There were errors in your submission. Please correct them and try again.';
+          liveRegion.textContent = T.errors;
         } else {
-          var err = createFieldError(data.message || 'Something went wrong. Please try again.', null, form);
+          if (data.captcha_reset && captcha) captcha.reset();
+          var err = createFieldError(data.message || T.generic, null, form);
+          err.classList.add('vx-form-message');
           err.style.setProperty('margin-top', '1rem', 'important');
           btn.parentNode.insertBefore(err, btn.nextSibling);
           btn.textContent = origText;
           btn.disabled = false;
+          liveRegion.textContent = data.message || T.generic;
         }
       } catch (ex) {
         var msg = ex.message && !ex.message.includes('Failed to fetch')
           ? ex.message
-          : 'Network error. Please check your connection and try again.';
+          : T.network;
         var err = createFieldError(msg, null, form);
+        err.classList.add('vx-form-message');
         err.style.setProperty('margin-top', '1rem', 'important');
         btn.parentNode.insertBefore(err, btn.nextSibling);
         btn.textContent = origText;

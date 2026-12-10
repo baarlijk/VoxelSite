@@ -10,12 +10,16 @@ try {
         $counts=[];$inboxAllowed=true;try{$counts=$services->submissions->summaries($actor,'form');}catch(OperationException $error){if($error->errorCode!=='permission_denied')throw $error;$inboxAllowed=false;}
         foreach($forms as $id=>&$form){$form['total']=$inboxAllowed?($counts[$id]['total']??0):null;$form['unread']=$inboxAllowed?($counts[$id]['unread']??0):null;}unset($form);
         foreach($counts as $id=>$count)if(!isset($forms[$id]))$forms[$id]=['id'=>$id,'name'=>$id.' (deleted)','description'=>'Schema removed — submissions still available','fields'=>0,'total'=>$count['total'],'unread'=>$count['unread'],'orphaned'=>true,'created'=>null];
-        jsonResponse(['ok'=>true,'data'=>['forms'=>array_values($forms),'total_unread'=>$inboxAllowed?array_sum(array_column($counts,'unread')):null,'inbox_access'=>$inboxAllowed]]);return;
+        // Submissions the spam protection refused (captcha, honeypot, e-mail checks) in the last 30 days: counted, never stored
+        $rejected=\VoxelSite\FormGuard::rejectionSummary(getenv('VS_TEST_DOC_ROOT')?:dirname(__DIR__,3),30);
+        foreach($forms as $id=>&$form){$form['rejected']=$rejected[$id]['total']??0;}unset($form);
+        jsonResponse(['ok'=>true,'data'=>['forms'=>array_values($forms),'total_unread'=>$inboxAllowed?array_sum(array_column($counts,'unread')):null,'inbox_access'=>$inboxAllowed,'rejected_total'=>array_sum(array_column($rejected,'total'))]]);return;
     }
     if($method==='GET'&&$formId!==null&&!str_contains($path,'/submissions')) {
         $form=$services->forms->get($actor,(object)['source'=>'published','form_id'=>$formId]);$stats=null;
         try{$count=$services->submissions->summaries($actor,'form')[$formId]??['total'=>0,'by_status'=>[]];$stats=array_merge(['total'=>$count['total'],'new'=>0,'read'=>0,'replied'=>0,'archived'=>0],$count['by_status']);}catch(OperationException $error){if($error->errorCode!=='permission_denied')throw $error;}
-        jsonResponse(['ok'=>true,'data'=>['form'=>$form['definition'],'version'=>$form['version'],'stats'=>$stats]]);return;
+        $rejected=\VoxelSite\FormGuard::rejectionSummary(getenv('VS_TEST_DOC_ROOT')?:dirname(__DIR__,3),30)[$formId]??['total'=>0,'reasons'=>[]];
+        jsonResponse(['ok'=>true,'data'=>['form'=>$form['definition'],'version'=>$form['version'],'stats'=>$stats,'rejected'=>$rejected]]);return;
     }
     if($method==='GET'&&$formId!==null&&str_ends_with($path,'/export')) {
         $csv=$services->submissions->legacyExport($actor,'form',$formId,$_GET);header('Content-Type: text/csv; charset=utf-8');header('Content-Disposition: attachment; filename="'.$formId.'_submissions_'.date('Y-m-d').'.csv"');header('Cache-Control: private, no-store');echo $csv;return;

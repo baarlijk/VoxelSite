@@ -9,8 +9,13 @@
  * this file processes them generically.
  *
  * Flow: validate method → demo check → validate form_id → load schema
- *       → spam check → validate fields → handle file uploads
- *       → store in SQLite → send notification → respond
+ *       → honeypot and timing → validate fields and e-mail → captcha
+ *       → rate limit → handle file uploads → store in SQLite
+ *       → send notification → respond
+ *
+ * GET /submit.php?sitekey=… hands out the Friendly Captcha puzzle that the
+ * shipped form-handler.js puts on every form (FormGuard: made and verified on
+ * this server). A rejected submission is counted, never stored or mailed.
  *
  * Validation logic is shared with the MCP server via FormValidator.
  * File uploads and spam protection are web-only (this file only).
@@ -30,6 +35,7 @@ if (!is_file(__DIR__.'/_studio/update-gate.php')) {
 require_once __DIR__ . '/_studio/update-gate.php';
 require_once __DIR__ . '/vendor/autoload.php';
 
+use VoxelSite\FormGuard;
 use VoxelSite\FormValidator;
 use VoxelSite\Logger;
 
@@ -38,6 +44,11 @@ class FormHandler
     private string $dataDir;
     private ?PDO $db = null;
     private FormValidator $validator;
+    private ?FormGuard $guard = null;
+    private string $language = 'en';
+    private string $formId = '';
+    /** Set when the captcha solution was used up, so the form handler fetches a new puzzle. */
+    private bool $captchaReset = false;
 
     public function __construct()
     {
@@ -54,6 +65,17 @@ class FormHandler
      */
     public function handle(): void
     {
+        $this->language = FormGuard::language(__DIR__, $_POST);
+
+        // 0. The captcha widget asks for a puzzle (GET ?sitekey=…). Never cached.
+        if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['sitekey'])) {
+            header('Content-Type: application/json');
+            header('Cache-Control: no-store, max-age=0');
+            header('X-Robots-Tag: noindex');
+            echo json_encode(['data' => ['puzzle' => $this->guard()->puzzle($_SERVER['REMOTE_ADDR'] ?? '')]]);
+            return;
+        }
+
         // 1. Only accept POST
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             $this->respond(405, 'Method not allowed');
@@ -100,18 +122,39 @@ class FormHandler
             'fields'     => array_keys($_POST),
         ]);
 
-        // 4. Spam protection (web-only — MCP has its own rate limiting)
-        $spamResult = $this->checkSpam($schema, $formId);
-        if ($spamResult !== true) {
-            $this->respond(429, $spamResult);
+        $this->formId = $formId;
+
+        // 4. Honeypot and timing (web-only — MCP has its own rate limiting)
+        $spamResult = $this->checkHoneypotAndTiming($schema);
+        if ($spamResult !== null) {
+            $this->rejectSubmission($spamResult, $spamResult === 'too_fast' ? 400 : 403);
             return;
         }
 
         // 5. Validate non-file fields via shared FormValidator
         $result = $this->validator->validate($schema, $_POST);
 
+        // 5b. E-mail fields: syntax, an MX record, no disposable domain (FormGuard)
+        $emailReason = null;
+        foreach ($schema['fields'] as $field) {
+            $name = (string) ($field['name'] ?? '');
+            $value = $_POST[$name] ?? null;
+            if ($name === '' || isset($result['errors'][$name]) || !is_string($value) || trim($value) === '' || !FormGuard::isEmailField($field)) {
+                continue;
+            }
+            $problem = FormGuard::emailProblem($value);
+            if ($problem !== null) {
+                $result['errors'][$name] = FormGuard::message($problem, $this->language);
+                $result['valid'] = false;
+                $emailReason ??= $problem;
+            }
+        }
+
         // 6. Handle file uploads (web-only — MCP doesn't support file uploads)
-        $fileData = $this->processFileUploads($schema);
+        $fileData = ['paths' => [], 'errors' => []];
+        if ($result['valid']) {
+            $fileData = $this->processFileUploads($schema);
+        }
         if (!empty($fileData['errors'])) {
             foreach ($fileData['errors'] as $name => $error) {
                 $result['errors'][$name] = $error;
@@ -124,14 +167,32 @@ class FormHandler
                 'form_id' => $formId,
                 'errors'  => $result['errors'],
             ]);
+            if ($emailReason !== null) {
+                $this->guard()->reject($formId, $emailReason);
+            }
             $this->respond(422, 'Validation failed', $result['errors']);
+            return;
+        }
+
+        // 7. Captcha: a solved puzzle from this site (checked after the fields, so a typo does not use it up)
+        $captcha = $this->guard()->verify($_POST[FormGuard::SOLUTION_FIELD] ?? null);
+        if ($captcha !== null) {
+            $this->captchaReset = $captcha !== 'captcha_pending';
+            $this->rejectSubmission($captcha, 403);
+            return;
+        }
+        $this->captchaReset = true; // the puzzle is used; any later failure needs a new one
+
+        // 8. Rate limit per address and form
+        if (!$this->checkRateLimit($schema, $formId)) {
+            $this->rejectSubmission('rate_limit', 429);
             return;
         }
 
         // Merge file paths into validated data
         $data = array_merge($result['data'], $fileData['paths']);
 
-        // 7. Store submission
+        // 9. Store submission
         $submissionId = $this->store($formId, $data, $schema);
 
         Logger::info('forms', 'Submission stored', [
@@ -140,10 +201,10 @@ class FormHandler
             'field_count'   => count($data),
         ]);
 
-        // 8. Send notification (best-effort)
+        // 10. Send notification (best-effort)
         $this->notify($schema, $data, $submissionId);
 
-        // 9. Respond
+        // 11. Respond
         $successMessage = $schema['submission']['success_message'] ?? 'Thank you for your submission.';
         $redirect = $schema['submission']['success_redirect'] ?? null;
 
@@ -166,21 +227,19 @@ class FormHandler
     // ═══════════════════════════════════════════
 
     /**
-     * Three-layer spam protection: honeypot, timing, rate limiting.
+     * Honeypot and timing. Returns the rejection reason, or null when both pass.
      *
      * MCP submissions bypass this — they have their own rate limiting
      * in the generated mcp.php endpoint.
-     *
-     * @return bool|string True on pass, error message string on failure
      */
-    private function checkSpam(array $schema, string $formId): bool|string
+    private function checkHoneypotAndTiming(array $schema): ?string
     {
         $spam = $schema['spam_protection'] ?? [];
 
         // Honeypot check — field must be empty
         $honeypotField = $spam['honeypot_field'] ?? '_website';
         if (!empty($_POST[$honeypotField])) {
-            return 'Submission rejected';
+            return 'honeypot';
         }
 
         // Timing check — form must have been open for N seconds
@@ -188,13 +247,21 @@ class FormHandler
         $timestamp = (int) ($_POST['_timestamp'] ?? 0);
         if ($timestamp <= 0) {
             // Missing timestamp — likely a bot stripping hidden fields
-            return 'Submission rejected';
+            return 'no_timestamp';
         }
         if ((time() - $timestamp) < $minTime) {
-            return 'Please take a moment before submitting';
+            return 'too_fast';
         }
 
-        // Rate limit check
+        return null;
+    }
+
+    /**
+     * Rate limit per address, form and hour. Counts this attempt; false when over the limit.
+     */
+    private function checkRateLimit(array $schema, string $formId): bool
+    {
+        $spam = $schema['spam_protection'] ?? [];
         $maxPerHour = $spam['max_per_ip_per_hour'] ?? 10;
         $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
         $db = $this->getDb();
@@ -207,7 +274,7 @@ class FormHandler
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if ($row && (int) $row['count'] >= $maxPerHour) {
-            return 'Too many submissions. Please try again later.';
+            return false;
         }
 
         // Increment rate limit counter
@@ -225,6 +292,27 @@ class FormHandler
         }
 
         return true;
+    }
+
+    /**
+     * Refuse a submission: count it for the Studio (never the inbox, never mail) and tell the visitor why, in the
+     * language of the page.
+     */
+    private function rejectSubmission(string $reason, int $status): void
+    {
+        $this->guard()->reject($this->formId, $reason);
+        Logger::info('forms', 'Submission rejected', ['form_id' => $this->formId, 'reason' => $reason]);
+        $key = match ($reason) {
+            'honeypot', 'no_timestamp' => 'rejected',
+            default => $reason,
+        };
+        $this->respond($status, FormGuard::message($key, $this->language));
+    }
+
+    /** The spam guard of this site, sharing the submissions database. */
+    private function guard(): FormGuard
+    {
+        return $this->guard ??= new FormGuard($this->getDb(), FormGuard::secret());
     }
 
     // ═══════════════════════════════════════════
@@ -506,6 +594,9 @@ class FormHandler
             }
             if ($redirect !== null && $status === 200) {
                 $response['redirect'] = $redirect;
+            }
+            if ($status !== 200 && $this->captchaReset) {
+                $response['captcha_reset'] = true;
             }
             echo json_encode($response, JSON_UNESCAPED_UNICODE);
         } else {

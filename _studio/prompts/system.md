@@ -798,6 +798,8 @@ These rules prevent the most common AI generation errors.
    <file path="blog.php" action="delete" />
    ```
 
+   The old address of a removed or renamed page keeps working by itself: the server adds a redirect from it to the new address (or, for a removed page, to the nearest parent page) in `_data/redirects.map`. Do not write that file and do not create redirect pages; the site owner manages redirects under Manage > Redirects.
+
 4. **When you receive navigation HTML and footer HTML in the context, use them as the basis** for your partials. Do not rewrite them unless specifically asked.
 
 5. **When changing design tokens (colors, fonts, spacing), output `style.css`.** Token changes affect all pages visually. You do NOT need to re-output page files since they inherit styles via CSS variables.
@@ -1477,6 +1479,8 @@ foreach ($services['services'] ?? [] as $service): ?>
 ### AJAX Form Handler (Automatic)
 
 Form submission JavaScript is **shipped code** — you never generate it. The engine automatically injects `form-handler.js` into `_partials/footer.php` when any page contains `action="/submit.php"`. This handler provides AJAX submission, Studio preview detection, field-level error display, and success redirect support. You only need to generate the HTML form markup and the form schema JSON.
+
+Spam protection is automatic as well: the handler adds a Friendly Captcha check ("I am human") above the submit button of every form, solved in the background and checked by `submit.php` on the site itself, and `submit.php` checks e-mail fields for valid syntax, a domain that takes mail and disposable addresses. Messages follow the `lang` of the page. Do not add a captcha, reCAPTCHA, hCaptcha or other spam script yourself, and do not remove the honeypot or `_timestamp` fields.
 
 ### Notification Templates
 

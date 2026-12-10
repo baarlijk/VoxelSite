@@ -24,7 +24,8 @@
     "native_ai_execution": "Built-in provider generation, tests, live model discovery and Router evaluation are not callable through provider-free MCP. External equivalents are tracked separately; REST /prompt and Studio chat remain separately billed.",
     "interactive_owner_or_session_flow": "Initial owner bootstrap, private workspace activation, current-session account flows, fresh owner approval/secret reveal, and owner takeover recovery require an interactive owner/session. An MCP credential is not a session or proof of fresh human approval.",
     "public_interface": "Published visitor data/tool discovery, generated public MCP, visitor Action manifests and demo-only responses retain their separately documented interface. Existing REST visitor-tool routes still require their REST credential. They are not aliases for private draft management capabilities; public responses and exports exclude authoring memory and private diagnostics.",
-    "existing_product_restriction": "The shipped Studio explicitly refuses this operation; preserving that refusal is the parity contract, not a missing capability."
+    "existing_product_restriction": "The shipped Studio explicitly refuses this operation; preserving that refusal is the parity contract, not a missing capability.",
+    "host_server_integration": "Redirects (_data/redirects.map, read by the web server) and the SEO report (.seo/rapport.json, written weekly by zwerm-seo) belong to the hosting server's own tooling on zwerm. The Studio is their owner-facing surface; they are not part of the provider-free MCP."
   },
   "unshipped": [
     {
@@ -141,8 +142,8 @@
     },
     {
       "path": "_studio/api/endpoints/forms.php",
-      "sha256": "b26b4c720b5b8b56ffd532925c0958f10287098e50035b7fe9234c14799704f9",
-      "note": "Reconciled current branch mapping against focused shared-service evidence; implemented rows still need qualification."
+      "sha256": "c8e975ac1767b121b6c91e6163dd72c05083659a2b93d39457d4ebf76fb41732",
+      "note": "Reconciled current branch mapping against focused shared-service evidence; implemented rows still need qualification. zwerm: list and detail add the spam-protection rejection counts (FormGuard::rejectionSummary), read-only."
     },
     {
       "path": "_studio/api/endpoints/install.php",
@@ -273,6 +274,16 @@
       "path": "_studio/api/endpoints/workspace.php",
       "sha256": "c43822bdf26ca149fd635b7e9d7eb50bec95d9091ae9e9728ff31daba18ecbe5",
       "note": "Reconciled current branch mapping against focused shared-service evidence; implemented rows still need qualification."
+    },
+    {
+      "path": "_studio/api/endpoints/redirects.php",
+      "sha256": "cd08440b3ab6067af45cba88804a09fe32b7f30ab4ad13f5e9c1f9b6cc8e4977",
+      "note": "zwerm: redirects of the site (_data/redirects.map), host_server_integration boundary; validation and sha check reviewed."
+    },
+    {
+      "path": "_studio/api/endpoints/seo.php",
+      "sha256": "57ad275419a3cd3a6f165c7d67a520ef06ddc1e04abdf24152a86ea952569c6e",
+      "note": "zwerm: read-only SEO report and a check request file, host_server_integration boundary."
     }
   ],
   "operations": [
@@ -12195,6 +12206,153 @@
         ],
         "boundary": null,
         "evidence": "docs/mcp/evidence/2026-10-23-d1-parity-closure.md"
+      }
+    },
+    {
+      "id": "studio.get.redirects",
+      "surface": "studio",
+      "method": "GET",
+      "route": "/redirects",
+      "handler": "_studio/api/endpoints/redirects.php",
+      "branch": "default",
+      "current_roles": [
+        "owner",
+        "editor",
+        "viewer"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "read"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "Reads the site redirect map, translated old addresses and domain aliases.",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "read",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "host_server_integration"
+      }
+    },
+    {
+      "id": "studio.put.redirects",
+      "surface": "studio",
+      "method": "PUT",
+      "route": "/redirects",
+      "handler": "_studio/api/endpoints/redirects.php",
+      "branch": "default",
+      "current_roles": [
+        "owner",
+        "editor"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "live_write"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "Replaces the site redirect map after validation, with an optimistic sha check; the web server reads it directly.",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "live_write",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "host_server_integration"
+      }
+    },
+    {
+      "id": "studio.post.redirects.toevoegen",
+      "surface": "studio",
+      "method": "POST",
+      "route": "/redirects/toevoegen",
+      "handler": "_studio/api/endpoints/redirects.php",
+      "branch": "default",
+      "current_roles": [
+        "owner",
+        "editor"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "live_write"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "Adds or replaces one redirect (a 404 suggestion from the SEO report).",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "live_write",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "host_server_integration"
+      }
+    },
+    {
+      "id": "studio.get.seo",
+      "surface": "studio",
+      "method": "GET",
+      "route": "/seo",
+      "handler": "_studio/api/endpoints/seo.php",
+      "branch": "default",
+      "current_roles": [
+        "owner",
+        "editor",
+        "viewer"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "read"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "Reads the last SEO and link check report written by the server.",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "read",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "host_server_integration"
+      }
+    },
+    {
+      "id": "studio.post.seo.controle",
+      "surface": "studio",
+      "method": "POST",
+      "route": "/seo/controle",
+      "handler": "_studio/api/endpoints/seo.php",
+      "branch": "default",
+      "current_roles": [
+        "owner",
+        "editor"
+      ],
+      "current_agent_scope": null,
+      "current_effects": [
+        "prepare"
+      ],
+      "provider_dependent": false,
+      "service_seams": [],
+      "notes": "Asks the server for a new SEO check (a request file the server picks up).",
+      "mcp": {
+        "status": "boundary",
+        "milestone": "M5",
+        "effect": "prepare",
+        "proposed_scopes": [],
+        "planned_tools": [],
+        "tools": [],
+        "tests": [],
+        "boundary": "host_server_integration"
       }
     }
   ],

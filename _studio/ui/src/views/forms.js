@@ -84,6 +84,7 @@ async function loadForms() {
               <span>${form.fields} field${form.fields !== 1 ? 's' : ''}</span>
               <span class="vs-form-card-dot">·</span>
               <span>${form.total} submission${form.total !== 1 ? 's' : ''}</span>
+              ${form.rejected > 0 ? `<span class="vs-form-card-dot">·</span><span title="Refused by the spam protection in the last 30 days; not stored and not mailed">${form.rejected} spam blocked</span>` : ''}
             </div>
           </div>
           <div class="vs-form-card-right">
@@ -112,6 +113,26 @@ export function renderFormDetailView(formId) {
       </div>
     </div>
   `;
+}
+
+/** Why the spam protection refused submissions, as a tooltip: "Captcha missing: 4, honeypot: 1". */
+const REJECT_REASONS = {
+  captcha_missing: 'no captcha (bots, or JavaScript off)',
+  captcha_pending: 'captcha not finished',
+  captcha_invalid: 'wrong captcha',
+  captcha_expired: 'captcha expired or reused',
+  honeypot: 'honeypot filled',
+  no_timestamp: 'no form timestamp',
+  too_fast: 'sent too fast',
+  rate_limit: 'too many from one address',
+  email_syntax: 'invalid e-mail',
+  email_mx: 'e-mail domain takes no mail',
+  email_disposable: 'disposable e-mail',
+};
+function rejectedTitle(rejected) {
+  const reasons = Object.entries(rejected?.reasons || {});
+  if (!reasons.length) return 'Refused by the spam protection; refused submissions are counted, not stored or mailed.';
+  return 'Refused, not stored or mailed: ' + reasons.map(([k, n]) => `${REJECT_REASONS[k] || k}: ${n}`).join(', ');
 }
 
 async function loadFormDetail(formId) {
@@ -162,6 +183,10 @@ async function loadFormDetail(formId) {
       <div class="vs-form-stat">
         <span class="vs-form-stat-value" style="color: var(--vs-text-ghost)">${stats.archived || 0}</span>
         <span class="vs-form-stat-label">Archived</span>
+      </div>
+      <div class="vs-form-stat" title="${escapeHtml(rejectedTitle(formData.rejected))}">
+        <span class="vs-form-stat-value" style="color: var(--vs-text-tertiary)">${formData.rejected?.total || 0}</span>
+        <span class="vs-form-stat-label">Spam blocked (30 days)</span>
       </div>
     </div>
 

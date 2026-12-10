@@ -186,6 +186,11 @@ $routes = [
     ['DELETE', '/forms/:formId/submissions/:id',              'forms.php',       true],
 
     // Languages (multilingual sites: .vertaling/ in the site root)
+    ['GET',    '/redirects',              'redirects.php',   true],
+    ['PUT',    '/redirects',              'redirects.php',   true],
+    ['POST',   '/redirects/toevoegen',    'redirects.php',   true],
+    ['GET',    '/seo',                    'seo.php',         true],
+    ['POST',   '/seo/controle',           'seo.php',         true],
     ['GET',    '/talen',                  'talen.php',       true],
     ['GET',    '/talen/ronde',            'talen.php',       true],
     ['PUT',    '/talen/notities',         'talen.php',       true],

@@ -50,7 +50,7 @@ function legacyGeneratedFixture(?callable $beforeMigration=null):array
         if($exit!==0||$out!==''||$err!=='')throw new RuntimeException('Historical generation failed: '.$out.$err);
         // The real updater replaces this shipped root handler, independently of AEO.
         copy(dirname(__DIR__,3).'/submit.php',$root.'/submit.php');
-        if(hash_file('sha256',$root.'/submit.php')!=='6cb302a2cba0814dbca05d2ea8446ab9bff526e4f25a5efdd2c080c8394434d3')throw new RuntimeException('Shipped root handler changed.');
+        if(hash_file('sha256',$root.'/submit.php')!==VoxelSite\ShippedSiteProvenance::FILES['submit.php'])throw new RuntimeException('Shipped root handler changed.');
         if($beforeMigration!==null)$beforeMigration($root,$db,$workspace);
     });
 }
