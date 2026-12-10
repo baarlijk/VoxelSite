@@ -43,7 +43,7 @@ fgCheck($guard->verify('.UNSTARTED', $now) === 'captcha_pending', 'Widget placeh
 fgCheck($guard->verify('.HEADLESS_ERROR', $now) === 'captcha_invalid', 'Headless placeholder is refused');
 
 $solution = fgSolve($puzzle);
-$forged = '0' . substr($solution, 1);
+$forged = ($solution[0] === '0' ? '1' : '0') . substr($solution, 1); // another first character, also when it already was 0
 fgCheck($guard->verify($forged, $now + 5) === 'captcha_invalid', 'Forged signature is refused');
 $parts = explode('.', $solution);
 $wrong = $parts[0] . '.' . $parts[1] . '.' . base64_encode(str_repeat("\0", strlen(base64_decode($parts[2])))) . '.AgAB';

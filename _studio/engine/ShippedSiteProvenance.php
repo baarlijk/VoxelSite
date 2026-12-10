@@ -10,7 +10,7 @@ final class ShippedSiteProvenance
 {
     public const FILES = [
         'index.php'=>'d4e6b2a3d131787599f4325f72540c1812429ac69deaddb94cf8168d80956c10',
-        'submit.php'=>'278e166094a03fe8c83621b3fa7a1e82870434fb7b7a2848be8c900a3c0e6962',
+        'submit.php'=>'e34893d6f98f030a9bacb2ead307103584f7117ffcf8c46b9d10fc6ce4fd28a3',
     ];
 
     /** Called only by the explicit fresh-install operation. */

@@ -139,7 +139,16 @@ class FormHandler
         foreach ($schema['fields'] as $field) {
             $name = (string) ($field['name'] ?? '');
             $value = $_POST[$name] ?? null;
-            if ($name === '' || isset($result['errors'][$name]) || !is_string($value) || trim($value) === '' || !FormGuard::isEmailField($field)) {
+            if ($name === '' || !is_string($value) || trim($value) === '' || !FormGuard::isEmailField($field)) {
+                continue;
+            }
+            if (isset($result['errors'][$name])) {
+                // The validator's English text for a malformed address, in the language of the page (a pattern_message
+                // of the form stays as written)
+                if (in_array($result['errors'][$name], ['Please enter a valid email address', 'Invalid format'], true)) {
+                    $result['errors'][$name] = FormGuard::message('email_syntax', $this->language);
+                    $emailReason ??= 'email_syntax';
+                }
                 continue;
             }
             $problem = FormGuard::emailProblem($value);
