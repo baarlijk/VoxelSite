@@ -535,7 +535,10 @@ final class HeadCompletion
 
     private static function isArticle(array $page, array $meta, string $path): bool
     {
-        if (strtolower((string) ($meta['og:type'] ?? $page['og_type'] ?? '')) === 'article') return true;
+        // og:type article counts only with a date of publication: a static page that calls itself an article (about,
+        // privacy) is not a post.
+        $dated = !empty($page['published']) || !empty($page['date']) || !empty($meta['article:published_time']);
+        if (strtolower((string) ($meta['og:type'] ?? $page['og_type'] ?? '')) === 'article') return $dated;
         if (empty($page['published']) || in_array($page['type'] ?? '', ['page', 'website'], true)) return false;
         if (in_array($page['type'] ?? '', ['post', 'article'], true)) return true;
         // A dated page in a folder of pages (blog/..., /sv/blogg/...), not a page at the top of its language.

@@ -118,7 +118,7 @@ final class Discovery
         if (!$hasOwnRobots) $this->write('robots.txt', $this->robotsTxt($siteNoindex, $name));
         $this->writeSitemaps($indexable);
         $feeds = $this->writeFeeds($pages, $homes, $main, $name, $state);
-        $icons = $this->icons($rawHomes[$main] ?? null, $state);
+        $icons = $this->icons($rawHomes[$main] ?? null, $state, $name);
         $manifest = $this->manifest($name, $main, $pages['/'] ?? null, $icons, $state);
         $llms = $this->writeLlms($pages, $homes, $main, $name, $siteNoindex, $state);
         $this->securityTxt(array_keys($homes), $state);
@@ -559,7 +559,7 @@ final class Discovery
      * favicon.ico (16, 32, 48), apple-touch-icon.png (180, on the background colour: iOS fills transparency black) and
      * 192 and 512 pixel PNGs for the manifest. A file this build made earlier is made again when the source changes.
      */
-    private function icons(?array $home, array &$state): array
+    private function icons(?array $home, array &$state, string $name = ''): array
     {
         $ours = is_array($state['icons'] ?? null) ? $state['icons'] : [];
         $icons = ['svg' => null, 'ico' => null, 'apple' => null, 'png' => []];
@@ -582,6 +582,13 @@ final class Discovery
                     break;
                 }
             }
+        }
+        // No logo and no icon of its own: a monogram (the first letter of the site name), so every site has an icon.
+        if ($source === null && $icons['svg'] === null && !is_file($this->root . '/favicon.ico') && $name !== '') {
+            $file = 'assets/images/icons/monogram.svg';
+            $this->writeIfChanged($file, $this->monogram($name));
+            $source = $this->root . '/' . $file;
+            $icons['svg'] = '/' . $file;
         }
         $sourceHash = $source !== null ? hash_file('sha256', $source) : null;
         $made = [];
@@ -867,6 +874,17 @@ final class Discovery
             return sprintf('#%02x%02x%02x', ...$rgb);
         }
         return ['white' => '#ffffff', 'black' => '#000000'][$value] ?? null;
+    }
+
+    /** A square icon with the first letter of the site name: light letter on dark, or the other way round on a dark site. */
+    private function monogram(string $name): string
+    {
+        $letter = mb_strtoupper(mb_substr(trim((string) preg_replace('~^(the|de|het|een|a)\s+~i', '', $name)), 0, 1));
+        $dark = $this->luminance($this->colours()['background']) > 0.5;
+        [$fill, $ink] = $dark ? ['#1f2937', '#ffffff'] : ['#ffffff', '#111827'];
+        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="' . $fill . '"/>'
+            . '<text x="32" y="44" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="36" font-weight="700" fill="' . $ink . '">'
+            . htmlspecialchars($letter, ENT_XML1) . '</text></svg>' . "\n";
     }
 
     private function luminance(string $hex): float

@@ -80,6 +80,8 @@ preg_match('~<script type="application/ld\+json">(.*?)</script>~s', HeadCompleti
 $pages = array_values(array_filter(json_decode($m[1], true)['@graph'], static fn($n) => str_ends_with((string) ($n['@type'] ?? ''), 'Page')));
 check(count($pages) === 1 && $pages[0]['@type'] === 'FAQPage' && $pages[0]['@id'] === 'https://example.test/en/work#webpage' && isset($pages[0]['mainEntity']), 'a WebPage and a FAQPage of the same page become one FAQPage');
 
+$static = HeadCompletion::complete($bare, $profile, ['status' => 200, 'path' => '/over-ons', 'page' => ['og_type' => 'article', 'modified' => '2026-12-05'], 'root' => '']);
+check(!str_contains($static, 'BlogPosting') && str_contains($static, '"WebPage"'), 'a page with og:type article but no date of publication is a WebPage, not a post');
 $notFound = HeadCompletion::complete($bare, $profile, ['status' => 404, 'path' => '/nope', 'page' => ['noindex' => true], 'root' => '']);
 check(!str_contains($notFound, 'canonical') && !str_contains($notFound, 'og:') && !str_contains($notFound, 'ld+json'), 'a 404 gets no canonical, Open Graph or JSON-LD');
 check(str_contains($notFound, 'name="robots" content="noindex"') && str_contains($notFound, 'rel="manifest"'), 'a page that asks for noindex says so; icons and manifest stay');
@@ -183,6 +185,22 @@ try {
     check($result['noindex_site'] === true && file_get_contents($root . '/robots.txt') === $before, 'a site\'s own _root/robots.txt is left to the build');
     check(str_contains(Discovery::robotsFor('https://example.test', true), 'Content-Signal: search=no, ai-input=no, ai-train=no') && str_contains(Discovery::robotsFor('https://example.test', true), "__usage_ai-training\nDisallow: /"), 'a noindex site says no to search and AI use but keeps crawling open');
     check(str_contains((string) file_get_contents($root . '/llms.txt'), 'stays out of search engines'), 'llms.txt of a noindex site says so');
+
+    // A site without a logo or icon gets a monogram, and its icons are made from it.
+    unlink($root . '/assets/images/icon.svg');
+    foreach (['favicon.ico', 'apple-touch-icon.png'] as $f) @unlink($root . '/' . $f);
+    $site['/'][1] = str_replace('<link rel="icon" href="/assets/images/icon.svg" type="image/svg+xml">', '', $site['/'][1]);
+    $fetchPlain = static function (array $requests) use ($site): array {
+        $out = [];
+        foreach ($requests as $request) {
+            [$status, $body] = $site[substr($request['url'], strlen('https://example.test'))] ?? [404, ''];
+            $out[$request['url']] = ['status' => $status, 'headers' => ['content-type' => 'text/html'], 'body' => $body];
+        }
+        return $out;
+    };
+    (new Discovery($root, $settings, $fetchPlain, strtotime('2026-12-10 12:00:00 UTC')))->run();
+    $monogram = (string) @file_get_contents($root . '/assets/images/icons/monogram.svg');
+    check(str_contains($monogram, '>V</text>') && (!is_executable('/usr/bin/rsvg-convert') || is_file($root . '/favicon.ico')), 'no logo: a monogram icon with the first letter of the site name');
 
     // The web server does not answer: nothing is overwritten with empty lists.
     $sitemapBefore = (string) file_get_contents($root . '/sitemap.xml');
