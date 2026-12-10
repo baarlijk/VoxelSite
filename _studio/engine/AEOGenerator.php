@@ -230,7 +230,7 @@ class AEOGenerator
             foreach ($pages as $page) {
                 $slug = $page['slug'];
                 $title = $page['title'];
-                $url = $baseUrl . '/' . ($slug === 'index' ? '' : $slug);
+                $url = $baseUrl . self::slugPath($slug);
                 $lines[] = "- [{$title}]({$url})";
             }
             $lines[] = '';
@@ -657,6 +657,17 @@ class AEOGenerator
      *
      * @see https://www.sitemaps.org/protocol.html
      */
+    /**
+     * The public path of a page slug: 'index' is '/', a folder's index page ('en/index', 'pricing/index') is that
+     * folder with a trailing slash, as the web server serves it; any other slug is '/<slug>'.
+     */
+    public static function slugPath(string $slug): string
+    {
+        if ($slug === 'index') return '/';
+        if (str_ends_with($slug, '/index')) return '/' . substr($slug, 0, -strlen('index'));
+        return '/' . $slug;
+    }
+
     public function generateSitemapXml(string $baseUrl = ''): ?string
     {
         if (empty($baseUrl)) {
@@ -681,7 +692,7 @@ class AEOGenerator
                 $priority = '1.0';
                 $homepageAdded = true;
             } else {
-                $loc = $baseUrl . '/' . $slug;
+                $loc = $baseUrl . self::slugPath($slug);
                 $priority = '0.8';
             }
 

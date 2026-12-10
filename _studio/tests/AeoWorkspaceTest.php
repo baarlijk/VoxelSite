@@ -76,4 +76,6 @@ try {
     try{new AEOGenerator(database:$db);}catch(RuntimeException){$rejected=true;}
     aeoCheck($rejected,'Default generator refuses an unmigrated workspace');
 } finally { Database::resetInstance();RouterHeadingFixture::remove($root); }
+foreach(['index'=>'/','en/index'=>'/en/','pricing/index'=>'/pricing/','about'=>'/about','en/work'=>'/en/work','blog/2026-04/post'=>'/blog/2026-04/post'] as $slug=>$path)
+    aeoCheck(AEOGenerator::slugPath($slug)===$path,'Sitemap and llms.txt list '.$slug.' as '.$path.', the address the server serves');
 echo "$checks AEO workspace checks passed\n";
