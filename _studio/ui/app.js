@@ -33,6 +33,7 @@ import { renderEditorLayout, initEditorPage, monacoThemeForCurrentUi, ensureMona
 import { renderSettingsView, loadSettings, confirmUnsavedChanges, bindSettingsEvents, bindEmailSettingsEvents } from './src/views/settings.js';
 import { renderActionsView, renderActionDetailView } from './src/views/actions.js';
 import { renderFormsView, renderFormDetailView } from './src/views/forms.js';
+import { renderLanguagesView } from './src/views/languages.js';
 import { renderTeamView, renderTeamModals } from './src/views/team.js';
 import { renderAssetsView } from './src/views/assets.js';
 import { renderDesignsView, confirmNewDesign, showSaveDesignModal } from './src/views/designs.js';
@@ -95,11 +96,20 @@ const NAV_GROUPS = [
     routes: [
       { route: 'assets',   label: 'Assets' },
       { route: 'forms',    label: 'Forms' },
+      { route: 'languages', label: 'Languages', roles: ['owner', 'editor'], multilingual: true },
       { route: 'actions',  label: 'Actions' },
       { route: 'designs',  label: 'Designs',  roles: ['owner', 'editor'] },
     ],
   },
 ];
+
+/**
+ * Whether a route is visible for a role. Routes marked `multilingual` only
+ * exist on a site that is translated into other languages (.vertaling/).
+ */
+function routeVisible(r, role) {
+  return (!r.roles || r.roles.includes(role)) && (!r.multilingual || store.get('multilingual') === true);
+}
 
 /** localStorage key prefix for persisting last-visited route per group */
 const NAV_GROUP_MEMORY_PREFIX = 'vs-nav-group-last-';
@@ -142,7 +152,7 @@ function getGroupForRoute(route) {
  */
 function getGroupTarget(group) {
   const role = store.get('user')?.role;
-  const visibleRoutes = group.routes.filter(r => !r.roles || r.roles.includes(role));
+  const visibleRoutes = group.routes.filter(r => routeVisible(r, role));
 
   if (visibleRoutes.length === 0) return group.defaultRoute; // shouldn't happen — group would be hidden
 
@@ -222,6 +232,7 @@ const MOBILE_NAV_ICONS = {
   board:   'layoutGrid',
   assets:  'image',
   forms:   'inbox',
+  languages: 'languages',
   actions:  'zap',
   designs:  'palette',
   'site-map': 'globe',
@@ -250,7 +261,7 @@ function getMobileNavItems() {
   }
 
   const items = activeGroup.routes
-    .filter(r => (!r.roles || r.roles.includes(role)) && !DESKTOP_ONLY_ROUTES.includes(r.route))
+    .filter(r => routeVisible(r, role) && !DESKTOP_ONLY_ROUTES.includes(r.route))
     .map(r => ({
       route: r.route,
       label: r.label,
@@ -361,6 +372,7 @@ async function init() {
     store.set('sessionToken', sessionResult.data.token);
     store.set('siteName', sessionResult.data.site_name || '');
     store.set('aiConfigured', sessionResult.data.ai_configured === true);
+    store.set('multilingual', sessionResult.data.multilingual === true);
   });
 
   // Update document title with site name
@@ -406,6 +418,7 @@ async function init() {
     .on('assets',            () => renderApp())
     .on('forms',             () => renderApp())
     .on('forms/:formId',     () => renderApp())
+    .on('languages',         () => renderApp())
     .on('notes',             () => renderApp())
     .on('board',             () => renderApp())
     .on('actions',           () => renderApp())
@@ -571,7 +584,7 @@ function renderTopBar() {
   // ── Level 1: Group Selector (secondary context) ──
   const groupPillsHtml = NAV_GROUPS
     .filter(group => {
-      return group.routes.some(r => !r.roles || r.roles.includes(role));
+      return group.routes.some(r => routeVisible(r, role));
     })
     .map(group => {
       const isActive = group.id === activeGroupId;
@@ -588,7 +601,7 @@ function renderTopBar() {
   const activeGroup = activeGroupId ? NAV_GROUPS.find(g => g.id === activeGroupId) : null;
   const routeTabsHtml = activeGroup
     ? activeGroup.routes
-        .filter(item => !item.roles || item.roles.includes(role))
+        .filter(item => routeVisible(item, role))
         .map(item => {
           const isActive = route === item.route || route.startsWith(item.route + '/');
           return `
@@ -930,6 +943,8 @@ function renderPageContent(route, params) {
       return renderFormsView();
     case 'forms/:formId':
       return renderFormDetailView(params.formId);
+    case 'languages':
+      return (role === 'owner' || role === 'editor') && store.get('multilingual') === true ? renderLanguagesView() : renderAccessDenied();
     case 'actions':
       return renderActionsView();
     case 'actions/:actionId':

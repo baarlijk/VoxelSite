@@ -40,7 +40,9 @@ final class PreviewAssetRouter
         }
         $relative = implode('/', $segments);
         if ($page && ($relative === '' || pathinfo($relative, PATHINFO_EXTENSION) === '')) {
-            $relative = $relative === '' ? 'index.php' : rtrim($relative, '/') . '.php';
+            // "/en/" is the index page of a folder (en/index.php), "/en/about" is en/about.php.
+            $relative = $relative === '' ? 'index.php'
+                : (str_ends_with($path, '/') ? $relative . '/index.php' : rtrim($relative, '/') . '.php');
         }
         if ($relative === '') return $reference;
         SiteWorkspace::normalizeRelative($relative);

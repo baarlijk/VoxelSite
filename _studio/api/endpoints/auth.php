@@ -312,6 +312,8 @@ if ($method === 'GET' && $path === '/auth/session') {
             'token'     => $_COOKIE['vs_session'] ?? null,
             'site_name' => $siteName,
             'ai_configured' => \VoxelSite\AiSetup::configured($settings),
+            // A site in more languages (zwerm-vertaal) gets the Languages view.
+            'multilingual' => is_file(dirname(__DIR__, 3) . '/.vertaling/talen.json'),
         ],
     ]);
     return;

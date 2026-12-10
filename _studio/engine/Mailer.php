@@ -442,7 +442,7 @@ class Mailer
         }
 
         try {
-            $config = loadConfig();
+            $config = self::appConfig();
             if (!$config || empty($config['app_key'])) {
                 return '';
             }
@@ -455,13 +455,35 @@ class Mailer
     }
 
     /**
+     * The installation config (app_key). The public form handler (submit.php) sends
+     * notifications without the Studio bootstrap, so the global loadConfig() helper
+     * is not always loaded; read the same file directly then. Without this the SMTP
+     * password could not be decrypted there and every notification failed with
+     * "503 You must authenticate first".
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function appConfig(): ?array
+    {
+        if (\function_exists('loadConfig')) {
+            return \loadConfig();
+        }
+        $path = dirname(__DIR__) . '/data/config.json';
+        if (!is_file($path)) {
+            return null;
+        }
+        $config = json_decode((string) file_get_contents($path), true);
+        return is_array($config) ? $config : null;
+    }
+
+    /**
      * Encrypt a value for storage using the existing Encryption class.
      *
      * @throws \RuntimeException If APP_KEY is not configured
      */
     public static function encryptPassword(string $password): string
     {
-        $config = loadConfig();
+        $config = self::appConfig();
         if (!$config || empty($config['app_key'])) {
             throw new \RuntimeException('Application key not configured — run the installation wizard.');
         }

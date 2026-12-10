@@ -13464,3 +13464,58 @@ select.vx-form-input {
   .vs-site-tree-toggle { transition: none; }
   .vs-sc-action-bar { animation: none; opacity: 1; }
 }
+
+
+/* ═══════════════════════════════════════════ */
+/*  LANGUAGES (multilingual sites)            */
+/* ═══════════════════════════════════════════ */
+
+.vs-lang-section { margin-bottom: 16px; }
+.vs-lang-section:hover { box-shadow: none; }
+.vs-lang-h2 { font-size: var(--text-sm); font-weight: 600; color: var(--vs-text-primary); margin: 0 0 6px; }
+.vs-lang-help { font-size: var(--text-xs); line-height: 1.55; color: var(--vs-text-tertiary); margin: 0 0 12px; }
+.vs-lang-help code, .vs-lang-table code { font-family: var(--font-mono); font-size: 0.95em; }
+.vs-lang-muted { color: var(--vs-text-tertiary); font-weight: 400; }
+.vs-lang-code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--vs-text-tertiary); font-weight: 400; }
+.vs-lang-warn { color: var(--vs-error); }
+.vs-lang-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.vs-lang-grid > .vs-lang-section { margin-bottom: 16px; }
+@media (max-width: 900px) { .vs-lang-grid { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.vs-lang-status-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.vs-lang-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.vs-lang-tab {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px;
+  border: 1px solid var(--vs-border-subtle); border-radius: var(--radius-full); background: var(--vs-bg-surface);
+  font-size: var(--text-sm); color: var(--vs-text-secondary); cursor: pointer;
+}
+.vs-lang-tab[aria-selected="true"] { border-color: var(--vs-accent); color: var(--vs-accent); background: var(--vs-accent-dim); }
+.vs-lang-notes {
+  height: auto; min-height: 360px; padding: 10px 12px; resize: vertical;
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55;
+}
+.vs-lang-form { display: flex; flex-direction: column; gap: 10px; }
+.vs-lang-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-xs); font-weight: 500; color: var(--vs-text-secondary); }
+.vs-lang-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.vs-lang-actions > .vs-lang-help { margin-right: auto; }
+.vs-lang-table-wrap { overflow-x: auto; }
+.vs-lang-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.vs-lang-table th { text-align: left; font-size: var(--text-xs); font-weight: 500; color: var(--vs-text-tertiary); padding: 6px 8px; border-bottom: 1px solid var(--vs-border-subtle); }
+.vs-lang-table td { padding: 8px; border-bottom: 1px solid var(--vs-border-subtle); vertical-align: middle; color: var(--vs-text-secondary); }
+.vs-lang-table tr:last-child td { border-bottom: 0; }
+.vs-lang-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; white-space: nowrap; }
+.vs-lang-rounds { list-style: none; margin: 0; padding: 0; }
+.vs-lang-rounds > li { border-top: 1px solid var(--vs-border-subtle); padding: 10px 0; }
+.vs-lang-rounds > li:first-child { border-top: 0; padding-top: 0; }
+.vs-lang-round { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; font-size: var(--text-sm); color: var(--vs-text-secondary); }
+.vs-lang-report-box { margin-top: 10px; }
+.vs-lang-pre {
+  margin: 0; max-height: 480px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  padding: 12px; border-radius: var(--radius-md); background: var(--vs-bg-raised);
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.55; color: var(--vs-text-secondary);
+}
+.vs-lang-conflict {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 12px;
+  border-radius: var(--radius-md); background: var(--vs-warning-dim); color: var(--vs-warning); font-size: var(--text-xs);
+}
+.vs-lang-conflict > span { margin-right: auto; }
+#vs-languages .vs-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }

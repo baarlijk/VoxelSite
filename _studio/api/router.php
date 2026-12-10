@@ -185,6 +185,13 @@ $routes = [
     ['PUT',    '/forms/:formId/submissions/:id',              'forms.php',       true],
     ['DELETE', '/forms/:formId/submissions/:id',              'forms.php',       true],
 
+    // Languages (multilingual sites: .vertaling/ in the site root)
+    ['GET',    '/talen',                  'talen.php',       true],
+    ['GET',    '/talen/ronde',            'talen.php',       true],
+    ['PUT',    '/talen/notities',         'talen.php',       true],
+    ['POST',   '/talen/fout',             'talen.php',       true],
+    ['POST',   '/talen/opnieuw',          'talen.php',       true],
+
     // Notes
     ['GET',    '/notes',                  'notes.php',       true],
     ['POST',   '/notes',                  'notes.php',       true],
