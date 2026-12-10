@@ -71,7 +71,9 @@ fgCheck(FormGuard::emailProblem('jan@unknown.example', $mx) === null, 'A failed 
 fgCheck(FormGuard::emailProblem('jan@mailinator.com', $mx) === 'email_disposable', 'A disposable domain is refused');
 fgCheck(FormGuard::emailProblem('jan@sub.mailinator.com', $mx) === 'email_disposable', 'A subdomain of a disposable domain is refused');
 fgCheck(FormGuard::isEmailField(['name' => 'email', 'type' => 'text']) && FormGuard::isEmailField(['name' => 'x', 'type' => 'email'])
-    && FormGuard::isEmailField(['name' => 'work_email', 'type' => 'text']) && !FormGuard::isEmailField(['name' => 'emailing_list', 'type' => 'checkbox']), 'E-mail fields are recognised by type or name');
+    && FormGuard::isEmailField(['name' => 'work_email', 'type' => 'text']) && FormGuard::isEmailField(['name' => 'mail', 'type' => 'text'])
+    && !FormGuard::isEmailField(['name' => 'emailing_list', 'type' => 'checkbox']) && !FormGuard::isEmailField(['name' => 'mailing_list', 'type' => 'text'])
+    && !FormGuard::isEmailField(['name' => 'newsletter_mail', 'type' => 'checkbox']), 'E-mail fields are recognised by type or name');
 
 // Messages in the language of the page
 fgCheck(FormGuard::message('captcha_missing', 'de') !== FormGuard::message('captcha_missing', 'en') && str_contains(FormGuard::message('captcha_missing', 'de'), 'JavaScript'), 'German message differs from English');
