@@ -15,7 +15,7 @@ final class DirectBuild
 {
     private const STAGED_TYPES = ['page', 'partial', 'css', 'js', 'data', 'forms', 'seo'];
 
-    public function __construct(private Database $db, private SiteWorkspace $workspace)
+    public function __construct(private Database $db, private SiteWorkspace $workspace, private bool $discovery = true)
     {
         if (!$workspace->isDirect()) throw new \LogicException('A direct build needs a workspace in direct mode.');
     }
@@ -61,17 +61,40 @@ final class DirectBuild
 
             // Write back what the generators made or changed.
             $written = [];
-            $this->walk($candidate, '', function (string $relative, string $absolute) use ($site, $sent, &$written): void {
-                $hash = hash_file('sha256', $absolute);
-                if (($sent[$relative] ?? null) === $hash) return;
-                try { PublishPlanService::destination($relative); } catch (\Throwable) { return; }
-                $target = $site . '/' . $relative;
-                if (is_file($target) && hash_file('sha256', $target) === $hash) return;
-                $this->install($absolute, $target);
-                $written[] = $relative;
-            }, false);
+            // Discovery makes these from the pages as served, right after this build; a site's own robots.txt or llms.txt
+            // (_root/) still goes out from here, and so do the generator's own when Discovery cannot reach the site.
+            $discovered = array_merge(['sitemap.xml'], array_values(array_filter(['robots.txt', 'llms.txt'], static fn($f) => !is_file($site . '/_root/' . $f))));
+            $writeBack = function (bool $onlyDiscovered) use ($candidate, $site, $sent, &$written, $discovered): void {
+                $this->walk($candidate, '', function (string $relative, string $absolute) use ($site, $sent, &$written, $discovered, $onlyDiscovered): void {
+                    if (in_array($relative, $discovered, true) !== $onlyDiscovered) return;
+                    $hash = hash_file('sha256', $absolute);
+                    if (($sent[$relative] ?? null) === $hash) return;
+                    try { PublishPlanService::destination($relative); } catch (\Throwable) { return; }
+                    $target = $site . '/' . $relative;
+                    if (is_file($target) && hash_file('sha256', $target) === $hash) return;
+                    $this->install($absolute, $target);
+                    $written[] = $relative;
+                }, false);
+            };
+            $writeBack(false);
+            $discovery = null;
+            if ($this->discovery) {
+                try {
+                    $discovery = Discovery::forSite($this->db, $site, PHP_SAPI === 'cli')->run();
+                } catch (\Throwable $error) {
+                    $discovery = ['error' => $error->getMessage(), 'written' => [], 'notes' => ['Discovery failed: ' . $error->getMessage()]];
+                }
+            }
+            // Discovery made the sitemap (and robots.txt, llms.txt): those count as written. Could it not reach the site,
+            // or is it off, then the generator's versions go out, but only where the site has none yet.
+            if ($discovery !== null && empty($discovery['error']) && empty($discovery['unreachable'])) {
+                foreach ($discovery['written'] ?? [] as $file) if (in_array($file, $discovered, true)) $written[] = $file;
+            } else {
+                $writeBack(true);
+            }
+            $written = array_values(array_unique($written));
             sort($written, SORT_STRING);
-            return ['written' => $written, 'pages' => (int) $this->db->count('pages'), 'staged_files' => count($sent),
+            return ['written' => $written, 'discovery' => $discovery, 'pages' => (int) $this->db->count('pages'), 'staged_files' => count($sent),
                 'seconds' => round(microtime(true) - $started, 2), 'generated' => $generated];
         } finally {
             self::removeTree($root);

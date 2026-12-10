@@ -60,6 +60,24 @@ const CODES = {
   sitemap_canonical: (d) => `In the sitemap but its canonical is ${d.canonical}: ${d.url}`,
   sitemap_mist: (d) => `Indexable page missing from the sitemap: ${d.url}`,
   robots_geen_sitemap: () => 'robots.txt does not name the sitemap',
+  kop_ontbreekt: (d) => `The page head lacks ${list(d.velden)}`,
+  markdown_kapot: (d) => `The Markdown version ${d.naar} gives ${d.status === -1 ? 'no Markdown' : d.status}`,
+  schema_blokken: (d) => `${d.aantal} JSON-LD blocks; one @graph expected`,
+  schema_graph: (d) => `The structured data lacks ${list(d.velden)}`,
+  schema_dubbel: (d) => `The same schema node is described twice: ${list(d.ids)}`,
+  bestand_status: (d) => `${d.bestand} gives ${d.status}`,
+  bestand_type: (d) => `${d.bestand} is served as ${d.type || 'no type'}`,
+  robots_sitemap_relatief: (d) => `The sitemap in robots.txt is not a full URL (${d.href})`,
+  robots_signaal: () => 'robots.txt has no Content-Signal for search and AI use',
+  sitemap_lastmod: (d) => `${d.aantal} address${d.aantal === 1 ? '' : 'es'} in the sitemap without lastmod`,
+  sitemap_hreflang: (d) => `${d.aantal} address${d.aantal === 1 ? '' : 'es'} in the sitemap without their language versions: ${list(d.voorbeeld)}`,
+  llms_opmaak: (d) => `${d.bestand} does not start with a # heading (llmstxt.org)`,
+  llms_link_kapot: (d) => `${d.bestand} links ${d.aantal} page${d.aantal === 1 ? '' : 's'} that do not exist: ${list(d.voorbeeld)}`,
+  security_velden: (d) => `security.txt lacks ${list(d.velden)}`,
+  security_verloopt: (d) => `security.txt expires in ${d.dagen} days`,
+  manifest_kapot: (d) => `The web app manifest ${d.url} gives ${d.status} or is not valid`,
+  icoon_kapot: (d) => `Icon ${d.url} gives ${d.status} or is not an image`,
+  feed_kapot: (d) => `Feed ${d.url} gives ${d.status} or is not valid XML`,
   redirect_over_pagina: (d) => `Redirect ${d.van} hides an existing page`,
   redirect_doel_kapot: (d) => `Redirect ${d.van} goes to ${d.doel}, which gives ${d.status}`,
   redirect_keten: (d) => `Redirect ${d.van} goes to ${d.doel}, which redirects again`,
@@ -89,7 +107,7 @@ export function renderSeoView() {
     <div id="vs-seo">
       <div class="vs-page-header" style="margin-bottom: 24px;">
         <h1 class="vs-page-title">SEO</h1>
-        <p class="vs-page-subtitle">Every page in every language is checked weekly: links, titles and descriptions, headings, alt texts, canonical and language links, the sitemap, structured data and share images, plus the figures from Google Search Console. Errors also go to the server's health page.</p>
+        <p class="vs-page-subtitle">Every page in every language is checked weekly: links, titles and descriptions, headings, alt texts, canonical and language links, the page head (Open Graph, icons, Markdown version), structured data and share images; robots.txt, the sitemap, llms.txt, security.txt, the manifest and feeds; plus the figures from Google Search Console. Errors also go to the server's health page.</p>
       </div>
       <div id="vs-seo-body">
         <div class="text-sm text-vs-text-ghost py-8 text-center">Loading the report…</div>
@@ -266,7 +284,7 @@ function shorten(text, r) {
 function renderSiteWide(r) {
   const items = [...(r.sitemap?.problemen || []), ...(r.redirects || [])];
   if (!items.length) return '';
-  return `<section class="vs-card vs-lang-section"><h2 class="vs-lang-h2">Sitemap and redirects</h2>${findings(items, r)}</section>`;
+  return `<section class="vs-card vs-lang-section"><h2 class="vs-lang-h2">Site files and redirects</h2>${findings(items, r)}</section>`;
 }
 
 function renderLinks(r) {

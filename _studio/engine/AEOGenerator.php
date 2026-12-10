@@ -602,49 +602,9 @@ class AEOGenerator
      */
     public function generateRobotsTxt(string $baseUrl = ''): string
     {
-        $lines = [];
-
-        // Standard crawlers — allow everything except _studio/
-        $lines[] = 'User-agent: *';
-        $lines[] = 'Allow: /';
-        $lines[] = 'Disallow: /_studio/';
-        $lines[] = '';
-
-        // AI crawlers — explicitly welcomed
-        $aiCrawlers = [
-            'GPTBot'           => 'OpenAI',
-            'ChatGPT-User'     => 'ChatGPT browsing',
-            'Google-Extended'   => 'Google AI (Gemini)',
-            'Googlebot'        => 'Google Search',
-            'anthropic-ai'     => 'Anthropic',
-            'ClaudeBot'        => 'Claude',
-            'Bytespider'       => 'ByteDance AI',
-            'CCBot'            => 'Common Crawl',
-            'PerplexityBot'    => 'Perplexity AI',
-            'Cohere-ai'        => 'Cohere',
-            'YouBot'           => 'You.com',
-        ];
-
-        $lines[] = '# AI crawlers are welcome — this site is optimized for AI discovery';
-        foreach ($aiCrawlers as $bot => $desc) {
-            $lines[] = "User-agent: {$bot}";
-            $lines[] = 'Allow: /';
-            $lines[] = 'Disallow: /_studio/';
-            $lines[] = '';
-        }
-
-        // Reference llms.txt for AI-specific content
-        $lines[] = '# AI-readable site summary';
-        $llmsUrl = $baseUrl ? "{$baseUrl}/llms.txt" : '/llms.txt';
-        $lines[] = "# See {$llmsUrl} for structured site information";
-        $lines[] = '';
-
-        // Sitemap (if we know the URL)
-        if (!empty($baseUrl)) {
-            $lines[] = "Sitemap: {$baseUrl}/sitemap.xml";
-        }
-
-        return implode("\n", $lines) . "\n";
+        // One robots.txt for every VoxelSite site (Discovery::robotsFor): short, the same for every crawler, with the
+        // content signals. A direct site gets it from Discovery, which also knows whether the site stays out of search.
+        return Discovery::robotsFor($baseUrl);
     }
 
     // ═══════════════════════════════════════════
@@ -703,7 +663,6 @@ class AEOGenerator
             $xml .= '  <url>' . "\n";
             $xml .= '    <loc>' . htmlspecialchars($loc, ENT_XML1, 'UTF-8') . '</loc>' . "\n";
             $xml .= '    <lastmod>' . $this->pageModified($slug, $now) . '</lastmod>' . "\n";
-            $xml .= '    <priority>' . $priority . '</priority>' . "\n";
             $xml .= '  </url>' . "\n";
         }
 
@@ -712,7 +671,6 @@ class AEOGenerator
             $xml .= '  <url>' . "\n";
             $xml .= '    <loc>' . htmlspecialchars($baseUrl . '/', ENT_XML1, 'UTF-8') . '</loc>' . "\n";
             $xml .= '    <lastmod>' . $now . '</lastmod>' . "\n";
-            $xml .= '    <priority>1.0</priority>' . "\n";
             $xml .= '  </url>' . "\n";
         }
 

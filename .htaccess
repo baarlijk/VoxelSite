@@ -94,9 +94,24 @@ ErrorDocument 404 /404.php
     Header set Referrer-Policy "strict-origin-when-cross-origin"
 </IfModule>
 
+# ── Discovery files (robots.txt, sitemaps, llms.txt, feeds, manifest, security.txt) ──
+# The build makes them (Discovery); text in UTF-8 with the right type, and a short cache so a new build shows soon.
+AddCharset utf-8 .txt .xml .webmanifest
+<IfModule mod_mime.c>
+    AddType application/manifest+json .webmanifest
+</IfModule>
+<FilesMatch "^feed\.xml$">
+    ForceType "application/rss+xml; charset=utf-8"
+</FilesMatch>
+<FilesMatch "^(robots\.txt|llms\.txt|llms-full\.txt|security\.txt|sitemap(-\d+)?\.xml|feed\.xml|manifest\.webmanifest)$">
+    <IfModule mod_headers.c>
+        Header set Cache-Control "public, max-age=3600"
+    </IfModule>
+</FilesMatch>
+
 # ── Compression ──
 <IfModule mod_deflate.c>
-    AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json image/svg+xml
+    AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json image/svg+xml text/plain text/markdown application/xml application/rss+xml application/manifest+json
 </IfModule>
 
 # ── Caching for static assets ──

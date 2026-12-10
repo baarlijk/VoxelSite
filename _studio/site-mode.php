@@ -3,6 +3,7 @@ declare(strict_types=1);
 // Command line only: how this site is edited and published. See "Site modes" in the README.
 //   php _studio/site-mode.php status
 //   php _studio/site-mode.php build                 (direct sites: make CSS, sitemap, robots.txt, llms.txt in place)
+//   php _studio/site-mode.php discovery [--submit]  (direct sites: only robots.txt, sitemap, llms.txt, feeds, icons, head profile)
 //   php _studio/site-mode.php direct --confirm      (plain PHP: no draft, no reviews, no rollback)
 //   php _studio/site-mode.php studio --confirm      (private draft, reviewed changes, history and rollback; takes over the site folder)
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
@@ -28,6 +29,21 @@ try {
             $result = (new DirectBuild($db, $workspace))->run();
             $say(count($result['written']) . ' file(s) updated in ' . $result['seconds'] . ' s (' . $result['pages'] . ' pages, ' . $result['staged_files'] . ' text files staged).');
             foreach ($result['written'] as $path) $say('  ' . $path);
+            if (isset($result['discovery'])) {
+                $d = $result['discovery'];
+                $say('discovery: ' . ($d['indexable'] ?? 0) . ' of ' . ($d['pages'] ?? 0) . ' pages indexable, ' . count($d['written'] ?? []) . ' file(s) updated'
+                    . (isset($d['indexnow']['status']) ? ', IndexNow ' . $d['indexnow']['status'] . ' for ' . $d['indexnow']['urls'] . ' URL(s)' : ''));
+                foreach ($d['notes'] ?? [] as $note) $say('  note: ' . $note);
+            }
+            break;
+        case 'discovery':
+            if (!$workspace->isDirect()) throw new RuntimeException('Discovery is for direct sites. A Studio site gets its files when it is published.');
+            $result = \VoxelSite\Discovery::forSite($db, $workspace->publishedRoot(), in_array('--submit', array_slice($argv, 2), true))->run();
+            $say(($result['indexable'] ?? 0) . ' of ' . $result['pages'] . ' pages indexable' . (!empty($result['noindex_site']) ? ' (the site is noindex)' : '')
+                . '; languages: ' . implode(', ', $result['languages'] ?? []) . '; ' . ($result['seconds'] ?? 0) . ' s.');
+            foreach ($result['written'] as $path) $say('  ' . $path);
+            if (isset($result['indexnow'])) $say('IndexNow: ' . json_encode($result['indexnow']));
+            foreach ($result['notes'] ?? [] as $note) $say('note: ' . $note);
             break;
         case 'direct':
             if (SiteMode::isDirect()) { $say('Already direct.'); break; }
@@ -47,7 +63,7 @@ try {
             if ($result['private_context']) $say('Private AI context moved into the draft: ' . implode(', ', $result['private_context']) . '.');
             break;
         default:
-            throw new RuntimeException('Use status, build, direct or studio.');
+            throw new RuntimeException('Use status, build, discovery, direct or studio.');
     }
 } catch (\Throwable $error) {
     fwrite(STDERR, $error->getMessage() . "\n");
