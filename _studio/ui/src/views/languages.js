@@ -192,11 +192,15 @@ function renderStatus() {
   `;
 }
 
+// What held a file back, by kind: the layout check in WebKit, the rendered page, the file itself, or the lint rules.
+const ERROR_KINDS = { opmaak: 'Layout', weergave: 'Rendering', bestand: 'File' };
+
 function summarizeErrors(why) {
   if (typeof why === 'string') return why.slice(0, 160);
   try {
-    const all = Object.values(why || {}).flat().map(String);
-    return [...new Set(all)].slice(0, 3).join(', ').slice(0, 200);
+    const all = Object.entries(why || {}).flatMap(([kind, list]) =>
+      [].concat(list).map((x) => (ERROR_KINDS[kind] ? `${ERROR_KINDS[kind]}: ${x}` : String(x))));
+    return [...new Set(all)].slice(0, 3).join(', ').slice(0, 240);
   } catch {
     return '';
   }
@@ -380,6 +384,10 @@ function renderPages() {
     <p class="vs-lang-help">Each file of the main language has its translation next to it. You can edit a translation yourself with
       <em>Edit</em>: a changed sentence stays as you wrote it while the original sentence stays the same, and the notes record it.
       A file whose layout you changed (<em>Edited by hand</em>) no longer follows the main language until you translate it again.</p>
+    <p class="vs-lang-help">Every round checks what it translated before it goes live: the PHP, the lint rules in the notes, each page as
+      it renders, and the layout in WebKit at 320, 390 and 1280 px wide. A translation that makes a page scroll sideways, overlap or cut
+      off text where the main language does not is held back; the previous translation stays online. The <em>Checks</em> report of each
+      round lists what was measured.</p>
     ${files.length ? `
     <div class="vs-lang-table-wrap">
       <table class="vs-lang-table">
