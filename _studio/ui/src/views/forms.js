@@ -132,14 +132,14 @@ function renderMcpPanel(mcp) {
         <div class="vs-form-card-desc" style="-webkit-line-clamp: 3;">${mcp.endpoint
           ? 'AI assistants can fill in your forms through this site\'s MCP endpoint (/mcp.php). There is no captcha for them; the e-mail checks and the hourly limit per address still apply.'
           : 'This site has no MCP endpoint yet (it comes with the site data); the switch applies as soon as it has one.'}</div>
-        <div class="vs-form-card-meta" id="forms-mcp-meta">
-          <span>${state}</span>
+        <div class="vs-form-card-meta" id="forms-mcp-meta" style="flex-wrap: wrap; row-gap: 2px;">
+          <span style="white-space: nowrap;">${state}</span>
           <span class="vs-form-card-dot">·</span>
-          <span title="Stored submissions that came in through MCP in the last 30 days (${mcp.submissions_24h} in the last 24 hours)">${plural(mcp.submissions, 'submission')} via MCP</span>
+          <span style="white-space: nowrap;" title="Stored submissions that came in through MCP in the last 30 days (${mcp.submissions_24h} in the last 24 hours)">${plural(mcp.submissions, 'submission')} via MCP</span>
           <span class="vs-form-card-dot">·</span>
-          <span title="${escapeHtml(refusedTitle)} (${mcp.rejected_24h} in the last 24 hours)">${mcp.rejected} refused</span>
+          <span style="white-space: nowrap;" title="${escapeHtml(refusedTitle)} (${mcp.rejected_24h} in the last 24 hours)">${mcp.rejected} refused</span>
           <span class="vs-form-card-dot">·</span>
-          <span>last 30 days</span>
+          <span style="white-space: nowrap;">last 30 days</span>
         </div>
       </div>
       <div class="vs-form-card-right">

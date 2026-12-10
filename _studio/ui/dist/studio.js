@@ -2515,14 +2515,14 @@ Option 3`}" style="height: auto; resize: vertical; min-height: 64px;">${h(Xe)}</
       <div class="vs-form-card-body">
         <div class="vs-form-card-name">Submissions by AI agents (MCP)</div>
         <div class="vs-form-card-desc" style="-webkit-line-clamp: 3;">${e.endpoint?"AI assistants can fill in your forms through this site's MCP endpoint (/mcp.php). There is no captcha for them; the e-mail checks and the hourly limit per address still apply.":"This site has no MCP endpoint yet (it comes with the site data); the switch applies as soon as it has one."}</div>
-        <div class="vs-form-card-meta" id="forms-mcp-meta">
-          <span>${o}</span>
+        <div class="vs-form-card-meta" id="forms-mcp-meta" style="flex-wrap: wrap; row-gap: 2px;">
+          <span style="white-space: nowrap;">${o}</span>
           <span class="vs-form-card-dot">\xB7</span>
-          <span title="Stored submissions that came in through MCP in the last 30 days (${e.submissions_24h} in the last 24 hours)">${n(e.submissions,"submission")} via MCP</span>
+          <span style="white-space: nowrap;" title="Stored submissions that came in through MCP in the last 30 days (${e.submissions_24h} in the last 24 hours)">${n(e.submissions,"submission")} via MCP</span>
           <span class="vs-form-card-dot">\xB7</span>
-          <span title="${h(s)} (${e.rejected_24h} in the last 24 hours)">${e.rejected} refused</span>
+          <span style="white-space: nowrap;" title="${h(s)} (${e.rejected_24h} in the last 24 hours)">${e.rejected} refused</span>
           <span class="vs-form-card-dot">\xB7</span>
-          <span>last 30 days</span>
+          <span style="white-space: nowrap;">last 30 days</span>
         </div>
       </div>
       <div class="vs-form-card-right">
