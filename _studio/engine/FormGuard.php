@@ -244,8 +244,13 @@ final class FormGuard
     /** Whether a schema field holds an e-mail address: type email, or a name like email, e_mail, contact_email. */
     public static function isEmailField(array $field): bool
     {
+        $type = (string) ($field['type'] ?? 'text');
+        if ($type === 'email') {
+            return true;
+        }
+        // A text field named for an address: email, e-mail, mail, work_email, mail_address (not mailing_list or a checkbox)
         $name = (string) ($field['name'] ?? '');
-        return ($field['type'] ?? '') === 'email' || preg_match('/(^|[_-])e[_-]?mail($|[_-])/i', $name) === 1;
+        return in_array($type, ['text', ''], true) && preg_match('/(^|[_-])(e[_-]?)?mail($|[_-])/i', $name) === 1;
     }
 
     /**
