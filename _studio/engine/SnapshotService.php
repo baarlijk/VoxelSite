@@ -264,16 +264,19 @@ final class SnapshotService
                 $count += count($domains[$name]['files']);
             } else {
                 $release = $this->workspace->status()['release_id'];
-                if ($release === null) throw new OperationException('content_conflict', 'No retained managed release exists for a published snapshot.');
-                $hashes = $this->releases->managed($release);
+                // A site taken over from direct mode has no release until its first publish: what was in the site folder
+                // then counts as published (its takeover manifest), so the live website can be captured right away.
+                $hashes = $release === null ? $this->takenOverPublished() : $this->releases->managed($release);
+                if ($hashes === null) throw new OperationException('content_conflict', 'No retained managed release exists for a published snapshot.');
                 if ($count + count($hashes) > self::MAX_FILES) throw new OperationException('size_limit', 'The selected domains contain too many files.');
                 $files = [];
                 foreach ($hashes as $path => $hash) {
                     PublishPlanService::destination($path);
                     $absolute = $this->workspace->resolvePublished($path);
+                    if ($hash === null && !is_file($absolute)) continue;
                     $files[$path] = $this->readFile($absolute, self::MAX_BYTES - $bytes);
                     $bytes += strlen($files[$path]);
-                    if (hash('sha256', $files[$path]) !== $hash) throw new OperationException('content_conflict', 'Managed live bytes differ from the retained release.', ['path' => $path]);
+                    if ($hash !== null && hash('sha256', $files[$path]) !== $hash) throw new OperationException('content_conflict', 'Managed live bytes differ from the retained release.', ['path' => $path]);
                 }
                 $domains[$name] = ['files' => $files, 'metadata' => ['release_id' => $release,
                     'publication_settings' => $this->db->query("SELECT * FROM settings WHERE key IN ('last_published_at','publish_count') ORDER BY key")]];
@@ -281,6 +284,30 @@ final class SnapshotService
         }
         $this->bounded($domains);
         return ['domains' => $domains, 'action_digest' => $this->actionDigest()];
+    }
+
+    /**
+     * The published paths of a site taken over from direct mode before its first release, from the takeover manifest that
+     * SiteAdoption wrote (path => null: the live bytes are the record). Private authoring context never counts as published.
+     * Null for any other site.
+     */
+    private function takenOverPublished(): ?array
+    {
+        $path = $this->workspace->studioRoot() . '/data/published-manifest.json';
+        if (!is_file($path) || is_link($path) || filesize($path) > (Capacity::OFF ? 268435456 : 1048576)) return null;
+        try { $manifest = json_decode((string) file_get_contents($path), true, 64, JSON_THROW_ON_ERROR); }
+        catch (\Throwable) { throw new OperationException('content_conflict', 'The publication manifest is corrupt.'); }
+        if (!is_array($manifest) || !is_array($manifest['files'] ?? null) || !array_is_list($manifest['files'])
+            || !is_array($manifest['asset_hashes'] ?? [])) throw new OperationException('content_conflict', 'The publication manifest is invalid.');
+        if (!is_string($manifest['taken_over'] ?? null)) return null; // An older Studio publication: its releases are the record.
+        $paths = [];
+        foreach (array_merge($manifest['files'], array_keys($manifest['asset_hashes'] ?? [])) as $file) {
+            if (!is_string($file) || in_array($file, PublishPlanService::AUTHORING_ONLY, true)) continue;
+            PublishPlanService::destination($file);
+            $paths[$file] = null;
+        }
+        ksort($paths, SORT_STRING);
+        return $paths;
     }
 
     public static function domains(string $domain): array

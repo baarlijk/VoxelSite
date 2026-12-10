@@ -220,7 +220,7 @@ function restoreSiteControlSnapshot(Database $db, int $snapshotId, ?SiteWorkspac
             if ($target !== null) $wantedFiles[$entry] = $target;
         }
         foreach ($state['directories'] ?? [] as $entry => $metadata) {
-            $target = scDraftSnapshotTarget($workspace, $entry);
+            $target = scDraftSnapshotTarget($workspace, $entry, true);
             if ($target !== null) $wantedDirectories[$entry] = $target;
         }
         $current = scDraftSnapshotEntries($workspace);
@@ -262,15 +262,25 @@ function restoreSiteControlSnapshot(Database $db, int $snapshotId, ?SiteWorkspac
     return ['ok' => true];
 }
 
-/** Canonical draft entries without duplicate assets or server access controls. */
+/**
+ * Canonical draft entries without duplicate assets or server access controls. In direct mode the draft is the site folder
+ * itself: the engine, vendor code, private data (_data, the Studio database and settings), hidden folders and files that are
+ * not part of the site stay out, so a safety archive never holds secrets and its restore never touches them.
+ */
 function scDraftSnapshotEntries(SiteWorkspace $workspace): array
 {
     $entries = [];
     foreach (['preview' => $workspace->draftRoot(), 'assets' => $workspace->draftAssetsRoot()] as $prefix => $root) {
-        $inventory = SiteWorkspace::inventory($root, $prefix === 'preview' ? ['assets', '.htaccess', '.user.ini'] : ['library', 'icons']);
+        $exclude = $prefix === 'preview' ? ['assets', '.htaccess', '.user.ini'] : ['library', 'icons'];
+        if ($workspace->isDirect() && $prefix === 'preview') {
+            foreach (scandir($root) ?: [] as $name) if ($name !== '.' && $name !== '..' && ($name[0] === '.' || in_array($name, \VoxelSite\Agent\WorkspaceFiles::ENGINE_FOLDERS, true))) $exclude[] = $name;
+        }
+        $inventory = SiteWorkspace::inventory($root, $exclude);
         foreach (array_keys($inventory['directories'] + $inventory['files']) as $relative) {
             $entry = $prefix . '/' . $relative;
-            $entries[$entry] = scDraftSnapshotTarget($workspace, $entry);
+            $directory = isset($inventory['directories'][$relative]);
+            if (scOutsideDirectSite($workspace, $entry, $directory)) continue;
+            $entries[$entry] = scDraftSnapshotTarget($workspace, $entry, $directory);
         }
     }
     uksort($entries, static fn(string $a, string $b): int => substr_count($a, '/') <=> substr_count($b, '/') ?: strcmp($a, $b));
@@ -278,7 +288,7 @@ function scDraftSnapshotEntries(SiteWorkspace $workspace): array
 }
 
 /** Null marks immutable/access-control material omitted from legacy draft restoration. */
-function scDraftSnapshotTarget(SiteWorkspace $workspace, string $entry): ?string
+function scDraftSnapshotTarget(SiteWorkspace $workspace, string $entry, bool $directory = false): ?string
 {
     if (!preg_match('~^(preview|assets)/(.+)$~D', $entry, $match)) throw new \RuntimeException('Unsafe archive path.');
     $relative = SiteWorkspace::normalizeRelative($match[2]);
@@ -286,7 +296,22 @@ function scDraftSnapshotTarget(SiteWorkspace $workspace, string $entry): ?string
         || in_array($relative, ['.htaccess', '.user.ini'], true))) return null;
     $sitePath = $match[1] === 'assets' ? 'assets/' . $relative : $relative;
     if ($workspace->isImmutable($sitePath)) return null;
+    // In direct mode an archive entry outside the site (engine, vendor, private data, hidden or foreign files, as an
+    // older direct-mode archive could hold) is never captured and never written back.
+    if (scOutsideDirectSite($workspace, $entry, $directory)) return null;
     return $workspace->resolveDraft($sitePath, true);
+}
+
+/** In direct mode: whether an archive entry lies outside the site (engine, vendor, private data, hidden or foreign files). */
+function scOutsideDirectSite(SiteWorkspace $workspace, string $entry, bool $directory): bool
+{
+    if (!$workspace->isDirect() || !preg_match('~^(preview|assets)/(.+)$~D', $entry, $match)) return false;
+    $sitePath = $match[1] === 'assets' ? 'assets/' . $match[2] : $match[2];
+    foreach (explode('/', $sitePath) as $index => $segment) {
+        if ($segment === '' || $segment[0] === '.') return true;
+        if ($index === 0 && in_array($segment, \VoxelSite\Agent\WorkspaceFiles::ENGINE_FOLDERS, true)) return true;
+    }
+    return \VoxelSite\Agent\WorkspaceFiles::outsideSite($workspace, $sitePath, $directory);
 }
 
 /**

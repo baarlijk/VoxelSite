@@ -120,6 +120,9 @@ final class RestorePlanService
             foreach ($selected as $domain) {
                 $beforeFiles = $current['domains'][$domain]['files'];
                 $afterFiles = array_filter($archive['domains'][$domain]['files'], fn($content) => $content !== null);
+                if ($domain === 'draft' && $kind === null && !isset($archive['domains'][$domain]['metadata']['legacy_permissions'])) {
+                    $afterFiles = $this->withoutMediaPlaceholders($afterFiles, $beforeFiles);
+                }
                 if ($domain === 'draft') SnapshotService::validateDraftMetadata($archive['domains'][$domain]['metadata'], $afterFiles);
                 $paths = array_values(array_unique(array_merge(array_keys($beforeFiles), array_keys($afterFiles))));
                 sort($paths, SORT_STRING);
@@ -633,6 +636,28 @@ final class RestorePlanService
         $bytes = file_get_contents($source, false, null, 0, filesize($source) + 1);
         if (!is_string($bytes) || hash('sha256', $bytes) !== $hash) throw new OperationException('content_conflict', 'Retained restoration bytes failed verification.');
         return $bytes;
+    }
+
+    /**
+     * A snapshot taken in direct mode lists media without reading it: an empty placeholder. Restoring it never writes that
+     * placeholder over real media. Media the draft still has stays as it is; media it lost comes back from the live site
+     * folder when a Studio draft can take it from there (the file the direct-mode snapshot referred to); otherwise it stays
+     * absent, never as an empty file.
+     */
+    private function withoutMediaPlaceholders(array $afterFiles, array $beforeFiles): array
+    {
+        foreach ($afterFiles as $path => $content) {
+            if ($content !== '' || !WorkspaceFiles::isBulk($path)) continue;
+            if (array_key_exists($path, $beforeFiles)) { $afterFiles[$path] = $beforeFiles[$path]; continue; }
+            unset($afterFiles[$path]);
+            if ($this->workspace->isDirect()) continue;
+            $live = $this->workspace->resolvePublished($path, true);
+            if (is_file($live) && !is_link($live) && filesize($live) > 0 && filesize($live) <= SnapshotService::MAX_BYTES) {
+                $bytes = file_get_contents($live);
+                if (is_string($bytes) && $bytes !== '') $afterFiles[$path] = $bytes;
+            }
+        }
+        return $afterFiles;
     }
 
     private function assertPublicAfter(array $files): void

@@ -217,7 +217,7 @@ public static function restoreSnapshot(string $zipPath, string $previewDir, stri
         foreach ($manifest['directories'] ?? [] as $name => $mode) {
             if (!preg_match('~^(preview|assets)/(.+)$~', $name, $match) || !self::isSafeSnapshotRelativePath($match[2])) throw new \RuntimeException('Unsafe snapshot directory: ' . $name);
             $base = $match[1] === 'preview' ? $previewDir : $assetsDir;
-            $target = scDraftSnapshotTarget($workspace, $name);
+            $target = scDraftSnapshotTarget($workspace, $name, true);
             if ($target === null) continue;
             $realBase = FilesystemPath::realpath($base); $realTarget = FilesystemPath::realpath($target);
             if ($realTarget !== false && $realBase !== false && !FilesystemPath::contains($realTarget, $realBase)) throw new \RuntimeException('Snapshot directory escapes website boundary: ' . $name);
@@ -264,7 +264,7 @@ public static function restoreSnapshot(string $zipPath, string $previewDir, stri
         }
         foreach (array_reverse($manifest['directories'] ?? [], true) as $name => $metadata) {
             [$prefix, $relative] = explode('/', $name, 2);
-            $target = scDraftSnapshotTarget($workspace, $name);
+            $target = scDraftSnapshotTarget($workspace, $name, true);
             if ($target === null) continue;
             if (!is_dir($target) && !@mkdir($target, 0755, true)) throw new \RuntimeException('Could not restore snapshot directory: ' . $name);
             $mutated = true;

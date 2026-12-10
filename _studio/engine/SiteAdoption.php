@@ -9,6 +9,10 @@ use VoxelSite\Agent\{PublishPlanService, SitePathPolicy, WorkspaceFiles};
  * Turn the Studio on for a site that was edited directly. The site folder is the truth: its files become the private draft
  * (media is hardlinked, not copied), everything in it counts as already published, and the page registry is rebuilt. After this
  * the site has drafts, reviewed changes, history and rollback from this point on; what happened before is not reconstructed.
+ *
+ * Private authoring context (assets/data/memory.json and design-intelligence.json) belongs to the draft only: it is never
+ * taken over as published, so no published archive holds it and every snapshot after the switch can be restored to the live
+ * website. Once the draft holds it, it leaves the public site folder. Switching back to direct mode brings it back there.
  */
 final class SiteAdoption
 {
@@ -30,7 +34,9 @@ final class SiteAdoption
 
         $draftFiles = []; $textBytes = 0; $managed = [];
         $this->walk($site, '', function (string $relative, string $absolute) use (&$draftFiles, &$textBytes, &$managed): void {
-            try { PublishPlanService::destination($relative); $managed[] = $relative; } catch (\Throwable) {}
+            if (!in_array($relative, PublishPlanService::AUTHORING_ONLY, true)) {
+                try { PublishPlanService::destination($relative); $managed[] = $relative; } catch (\Throwable) {}
+            }
             if (WorkspaceFiles::outsideSite($this->workspace, $relative, false)) return;
             $type = SitePathPolicy::type($relative);
             if (!in_array($type, self::DRAFT_TYPES, true)) return;
@@ -54,7 +60,8 @@ final class SiteAdoption
         }
 
         // Everything now in the site folder counts as published, so the first publish does not mistake it for foreign files.
-        $manifest = json_encode(['files' => $managed, 'asset_hashes' => new \stdClass()], JSON_UNESCAPED_SLASHES);
+        // taken_over marks a site folder taken over from direct mode: until the first release its live files can be captured.
+        $manifest = json_encode(['files' => $managed, 'asset_hashes' => new \stdClass(), 'taken_over' => gmdate('c')], JSON_UNESCAPED_SLASHES);
         $manifestPath = $studio . '/data/published-manifest.json';
         if (file_put_contents($manifestPath . '.tmp', $manifest) === false || !rename($manifestPath . '.tmp', $manifestPath)) throw new \RuntimeException('Cannot write the publication manifest.');
         (new Settings($this->db))->set('last_published_at', gmdate('Y-m-d H:i:s'));
@@ -68,8 +75,15 @@ final class SiteAdoption
             SiteMode::store(SiteMode::DIRECT);
             throw $error;
         }
+        // The draft now holds the private authoring context; the public folder no longer needs it.
+        $moved = [];
+        foreach (PublishPlanService::AUTHORING_ONLY as $path) {
+            $live = $site . '/' . $path;
+            if (!is_file($live) || is_link($live) || !isset($draftFiles[$path])) continue;
+            if (hash_file('sha256', $live) === hash_file('sha256', $draft . '/' . $path) && @unlink($live)) $moved[] = $path;
+        }
         return ['draft_files' => count($draftFiles), 'media_linked' => $linked, 'copied' => $copied, 'published_paths' => count($managed),
-            'seconds' => round(microtime(true) - $started, 2)];
+            'private_context' => $moved, 'seconds' => round(microtime(true) - $started, 2)];
     }
 
     private function walk(string $root, string $prefix, \Closure $visit): void

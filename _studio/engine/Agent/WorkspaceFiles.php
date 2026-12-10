@@ -14,7 +14,7 @@ final class WorkspaceFiles
         'assets/data/.gitkeep', 'assets/forms/.gitkeep'];
 
     /** In direct mode the workspace root is the site folder itself. */
-    private const ENGINE_FOLDERS = ['_studio','vendor','node_modules','_data','_submissions','swarm','storage','api','actions','i18n','data','dist'];
+    public const ENGINE_FOLDERS = ['_studio','vendor','node_modules','_data','_submissions','swarm','storage','api','actions','i18n','data','dist'];
 
     /**
      * Whether an entry is not part of the site. A private draft holds only site files, so this never applies there. In direct mode

@@ -7,7 +7,7 @@ declare(strict_types=1);
 //   php _studio/site-mode.php studio --confirm      (private draft, reviewed changes, history and rollback; takes over the site folder)
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require_once __DIR__ . '/engine/bootstrap.php';
-use VoxelSite\{Database, DirectBuild, SiteAdoption, SiteMode, SiteWorkspace};
+use VoxelSite\{Database, DirectBuild, SiteMode, SiteModeSwitch, SiteWorkspace};
 
 $command = $argv[1] ?? 'status';
 $confirmed = in_array('--confirm', array_slice($argv, 2), true);
@@ -31,16 +31,20 @@ try {
             break;
         case 'direct':
             if (SiteMode::isDirect()) { $say('Already direct.'); break; }
-            if (!$confirmed) throw new RuntimeException("Direct mode makes the site folder the only copy: edits are live at once and there is no rollback. Changes in the private draft that were never published are not carried over. Add --confirm to continue.");
-            SiteMode::store(SiteMode::DIRECT);
-            $db->update('site_workspace_state', ['format' => SiteWorkspace::FORMAT], 'id = 1');
+            if (!$confirmed) throw new RuntimeException("Direct mode makes the site folder the only copy: edits are live at once. Changes in the private draft that were never published do not go live; the draft is kept as a snapshot in the history, so it can be restored later. Add --confirm to continue.");
+            $result = SiteModeSwitch::toDirect($db);
             $say('Direct mode on. Edit the site folder; run "build" after a batch of changes.');
+            if ($result['snapshot_id'] !== null) $say('The draft is kept as snapshot ' . $result['snapshot_id'] . '.');
+            if ($result['private_context']) $say('Private AI context back in the site folder: ' . implode(', ', $result['private_context']) . '.');
             break;
         case 'studio':
             if (!SiteMode::isDirect()) { $say('Already in Studio mode.'); break; }
-            if (!$confirmed) throw new RuntimeException("This takes the files in the site folder over as a new private draft and replaces any older draft. Rollback applies from now on, not to what happened before. Add --confirm to continue.");
-            $result = (new SiteAdoption($db, $workspace))->run();
+            if (!$confirmed) throw new RuntimeException("This takes the files in the site folder over as a new private draft and replaces any older draft (an older draft was kept as a snapshot when the site left Studio mode). Rollback applies from now on, not to what happened before. Add --confirm to continue.");
+            $result = SiteModeSwitch::toStudio($db);
             $say('Studio mode on in ' . $result['seconds'] . ' s: ' . $result['draft_files'] . ' files in the draft (' . $result['media_linked'] . ' media files linked, not copied).');
+            if ($result['snapshot_id'] !== null) $say('First snapshot in the history: ' . $result['snapshot_id'] . '.');
+            elseif (isset($result['snapshot_error'])) $say('No first snapshot: ' . $result['snapshot_error']);
+            if ($result['private_context']) $say('Private AI context moved into the draft: ' . implode(', ', $result['private_context']) . '.');
             break;
         default:
             throw new RuntimeException('Use status, build, direct or studio.');
