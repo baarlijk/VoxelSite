@@ -91,14 +91,6 @@ class FormHandler
             return;
         }
 
-        // Cooperate with reviewed publish/restore/reset before any upload or record write.
-        try {
-            $siteMutationLock = \VoxelSite\SiteMutationLock::acquire(db: \VoxelSite\Database::getInstance());
-        } catch (\VoxelSite\Agent\OperationException $error) {
-            $this->respond(409, 'The website is being updated. Please try again shortly.');
-            return;
-        }
-
         // 3. Extract and validate form_id, load schema
         $formId = $_POST['form_id'] ?? null;
         if (!$formId || !is_string($formId)) {
@@ -131,6 +123,22 @@ class FormHandler
             return;
         }
 
+        // 4b. Captcha, looked at but not used up yet: a request without a solved puzzle stops here, before the slow
+        //     e-mail lookup below (otherwise a burst of such requests ties up every PHP worker of the server).
+        $captcha = $this->guard()->check($_POST[FormGuard::SOLUTION_FIELD] ?? null);
+        if ($captcha !== null) {
+            $this->captchaReset = $captcha !== 'captcha_pending';
+            $this->rejectSubmission($captcha, 403);
+            return;
+        }
+
+        // 4c. Rate limit per address and form, also before the e-mail lookup: a solved puzzle is only used up by a
+        //     valid submission, so without this one puzzle would buy unlimited lookups. Counts every attempt.
+        if (!$this->checkRateLimit($schema, $formId)) {
+            $this->rejectSubmission('rate_limit', 429);
+            return;
+        }
+
         // 5. Validate non-file fields via shared FormValidator
         $result = $this->validator->validate($schema, $_POST);
 
@@ -159,18 +167,6 @@ class FormHandler
             }
         }
 
-        // 6. Handle file uploads (web-only — MCP doesn't support file uploads)
-        $fileData = ['paths' => [], 'errors' => []];
-        if ($result['valid']) {
-            $fileData = $this->processFileUploads($schema);
-        }
-        if (!empty($fileData['errors'])) {
-            foreach ($fileData['errors'] as $name => $error) {
-                $result['errors'][$name] = $error;
-            }
-            $result['valid'] = false;
-        }
-
         if (!$result['valid']) {
             Logger::warning('forms', 'Validation failed', [
                 'form_id' => $formId,
@@ -183,26 +179,43 @@ class FormHandler
             return;
         }
 
-        // 7. Captcha: a solved puzzle from this site (checked after the fields, so a typo does not use it up)
-        $captcha = $this->guard()->verify($_POST[FormGuard::SOLUTION_FIELD] ?? null);
-        if ($captcha !== null) {
-            $this->captchaReset = $captcha !== 'captcha_pending';
-            $this->rejectSubmission($captcha, 403);
+        // 7. Use the puzzle up (after the fields, so a typo does not cost a new one). Atomic: of two requests with the
+        //    same solution only one gets past this point.
+        if (!$this->guard()->consume($_POST[FormGuard::SOLUTION_FIELD] ?? null)) {
+            $this->captchaReset = true;
+            $this->rejectSubmission('captcha_expired', 403);
             return;
         }
         $this->captchaReset = true; // the puzzle is used; any later failure needs a new one
 
-        // 8. Rate limit per address and form
-        if (!$this->checkRateLimit($schema, $formId)) {
-            $this->rejectSubmission('rate_limit', 429);
+        // 8. Cooperate with reviewed publish/restore/reset, but only around the writes (uploads and the record), and
+        //    wait at most two seconds: the lock is site-wide, so holding it through the e-mail lookup or the mail
+        //    below let one slow request block every form and every Studio save of the site.
+        try {
+            $siteMutationLock = \VoxelSite\SiteMutationLock::acquireWithin(2.0, null, \VoxelSite\Database::getInstance());
+        } catch (\VoxelSite\Agent\OperationException $error) {
+            $this->respond(409, 'The website is being updated. Please try again shortly.');
+            return;
+        }
+
+        // 9. Handle file uploads (web-only — MCP doesn't support file uploads), after the captcha
+        $fileData = $this->processFileUploads($schema);
+        if (!empty($fileData['errors'])) {
+            unset($siteMutationLock);
+            Logger::warning('forms', 'Validation failed', [
+                'form_id' => $formId,
+                'errors'  => $fileData['errors'],
+            ]);
+            $this->respond(422, 'Validation failed', $fileData['errors']);
             return;
         }
 
         // Merge file paths into validated data
         $data = array_merge($result['data'], $fileData['paths']);
 
-        // 9. Store submission
+        // 10. Store submission, then let go of the site lock before the mail
         $submissionId = $this->store($formId, $data, $schema);
+        unset($siteMutationLock);
 
         Logger::info('forms', 'Submission stored', [
             'form_id'       => $formId,
@@ -210,10 +223,10 @@ class FormHandler
             'field_count'   => count($data),
         ]);
 
-        // 10. Send notification (best-effort)
+        // 11. Send notification (best-effort)
         $this->notify($schema, $data, $submissionId);
 
-        // 11. Respond
+        // 12. Respond
         $successMessage = $schema['submission']['success_message'] ?? 'Thank you for your submission.';
         $redirect = $schema['submission']['success_redirect'] ?? null;
 

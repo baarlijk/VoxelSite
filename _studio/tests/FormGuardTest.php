@@ -56,6 +56,15 @@ fgCheck($guard->verify($solution, $now + 3600 * 2) === 'captcha_expired', 'An ol
 fgCheck($guard->verify($solution, $now + 5) === null, 'The solved puzzle is accepted');
 fgCheck($guard->verify($solution, $now + 6) === 'captcha_expired', 'The same solution cannot be used twice');
 
+// check() only looks; consume() uses a solution up once. submit.php checks before the slow e-mail lookup and the rate
+// limit, and consumes after the fields are valid.
+$solution2 = fgSolve($guard->puzzle('203.0.113.8', $now));
+fgCheck($guard->check($solution2, $now + 5) === null && $guard->check($solution2, $now + 6) === null, 'check() does not use the solution up');
+fgCheck($guard->check($forged, $now + 5) === 'captcha_invalid' && $guard->check(null, $now) === 'captcha_missing', 'check() refuses what verify() refuses');
+fgCheck($guard->consume($solution2, $now + 7) === true, 'consume() uses a checked solution');
+fgCheck($guard->consume($solution2, $now + 8) === false, 'A solution is consumed once');
+fgCheck($guard->check($solution2, $now + 8) === 'captcha_expired', 'check() refuses a consumed solution');
+
 // Puzzles get harder for an address that asks many
 $first = ord(base64_decode(explode('.', $guard->puzzle('198.51.100.9', $now))[1])[15]);
 for ($i = 0; $i < 25; $i++) $last = $guard->puzzle('198.51.100.9', $now + $i);

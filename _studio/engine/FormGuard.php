@@ -173,11 +173,26 @@ final class FormGuard
     // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
-     * Check the widget's solution. Returns null when it is valid, otherwise the reason:
+     * Check the widget's solution and use it up. Returns null when it is valid, otherwise the reason:
      * captcha_missing (no field: no JavaScript or a bot), captcha_pending (the widget had not finished),
      * captcha_expired (too old or used before), captcha_invalid (anything else).
      */
     public function verify(mixed $solution, ?int $now = null): ?string
+    {
+        $reason = $this->check($solution, $now);
+        if ($reason !== null) {
+            return $reason;
+        }
+        return $this->consume($solution, $now) ? null : 'captcha_expired';
+    }
+
+    /**
+     * verify() without using the solution up: the signature, expiry, proof of work and whether it was used before, with
+     * no database write. A form checks this before its slow work (the MX lookup of an e-mail address), so a request
+     * without a solved puzzle never gets that far, and uses the solution up with consume() once the fields are valid
+     * (a typo does not cost the visitor a new puzzle).
+     */
+    public function check(mixed $solution, ?int $now = null): ?string
     {
         $now ??= time();
         if (!is_string($solution)) {
@@ -234,12 +249,27 @@ final class FormGuard
                 return 'captcha_invalid';
             }
         }
-        // One use per solved puzzle (replay), remembered as long as it could be valid. The insert is atomic, so of two
-        // requests racing with the same solution only one gets through.
-        if (!$this->markUsed(bin2hex($buffer), $issued + max($expiry, 300), $now)) {
+        if ($this->wasUsed(bin2hex($buffer), $now)) {
             return 'captcha_expired';
         }
         return null;
+    }
+
+    /**
+     * Use up a solution that check() accepted: one use per solved puzzle (replay), remembered as long as it could be
+     * valid. The insert is atomic, so of two requests racing with the same solution only one gets through.
+     */
+    public function consume(mixed $solution, ?int $now = null): bool
+    {
+        $now ??= time();
+        $parts = is_string($solution) ? explode('.', trim($solution)) : [];
+        $buffer = count($parts) >= 3 ? base64_decode($parts[1], true) : false;
+        if ($buffer === false || strlen($buffer) < 32) {
+            return false;
+        }
+        $issued = unpack('N', substr($buffer, 0, 4))[1];
+        $expiry = ord($buffer[13]) * 300;
+        return $this->markUsed(bin2hex($buffer), $issued + max($expiry, 300), $now);
     }
 
     // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -513,6 +543,14 @@ final class FormGuard
             $this->db->prepare('DELETE FROM captcha_used WHERE expires < ?')->execute([$now]);
         }
         return (int) $stmt->fetchColumn();
+    }
+
+    /** True when this puzzle was used before (and is still within its lifetime). Read only. */
+    private function wasUsed(string $puzzleHex, int $now): bool
+    {
+        $stmt = $this->db->prepare('SELECT 1 FROM captcha_used WHERE puzzle = ? AND expires >= ?');
+        $stmt->execute([$puzzleHex, $now]);
+        return $stmt->fetchColumn() !== false;
     }
 
     /** False when this puzzle was used before (and is still within its lifetime). */
