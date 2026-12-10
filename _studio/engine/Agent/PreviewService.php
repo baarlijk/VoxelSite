@@ -125,7 +125,8 @@ final class PreviewService
 
     public function studio(string $path,bool $embed=false): array
     {
-        $lock=SiteMutationLock::acquire($this->workspace->mutationLockPath(),$this->db);
+        // A preview page requests its CSS, JavaScript and images in parallel: wait briefly for the sibling requests.
+        $lock=SiteMutationLock::acquireWithin(8.0,$this->workspace->mutationLockPath(),$this->db);
         $options=$this->options(false);
         $options['studio']=true; $options['embed']=$embed;
         return $this->renderer->render($path,$this->studioBase(),$options);

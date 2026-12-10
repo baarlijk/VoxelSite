@@ -9,7 +9,7 @@ final class SiteMutationLock
     private function __construct(private string $path) {}
     private function __clone() {}
 
-    public static function acquire(?string $path = null, ?Database $db = null, ?string $operationId = null, ?string $businessOperationId = null): self
+    public static function acquire(?string $path = null, ?Database $db = null, ?string $operationId = null, ?string $businessOperationId = null, float $waitSeconds = 0.0): self
     {
         $path ??= getenv('VS_TEST_MUTATION_LOCK') ?: dirname(__DIR__) . '/data/site-mutation.lock';
         if (isset(self::$locks[$path])) {
@@ -22,8 +22,12 @@ final class SiteMutationLock
             throw new \RuntimeException('Cannot create website lock directory.');
         }
         $handle = fopen($path, 'c');
-        if (!$handle || !flock($handle, LOCK_EX | LOCK_NB)) {
-            if ($handle) { fclose($handle); }
+        $deadline = microtime(true) + $waitSeconds;
+        while ($handle && !flock($handle, LOCK_EX | LOCK_NB)) {
+            if (microtime(true) >= $deadline) { fclose($handle); $handle = false; break; }
+            usleep(20000);
+        }
+        if (!$handle) {
             throw new \VoxelSite\Agent\OperationException('site_busy',
                 'Another website change is in progress. Wait for it to finish and try again.');
         }
@@ -37,6 +41,16 @@ final class SiteMutationLock
         }
         self::$locks[$path] = ['handle' => $handle, 'count' => 1, 'operationId' => $operationId,'businessOperationId'=>$businessOperationId];
         return new self($path);
+    }
+
+    /**
+     * acquire() for a reader that may wait a moment for the file lock: a preview page loads its CSS, JavaScript and images
+     * at once, and each of those requests takes this lock. Without waiting, all but one fail with site_busy and the
+     * preview loses its styles. The lock stays exclusive; a retained operation's reservation still fails at once.
+     */
+    public static function acquireWithin(float $seconds, ?string $path = null, ?Database $db = null): self
+    {
+        return self::acquire($path, $db, null, null, $seconds);
     }
 
     public static function held(?string $path = null): bool
