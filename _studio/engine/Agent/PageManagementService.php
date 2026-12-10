@@ -93,7 +93,8 @@ final class PageManagementService
         return $this->bounded(['pages'=>$items,'directories'=>array_values($directories),'current_dir'=>$dir,'draft_version'=>$version,'provider_calls'=>0]);
     }
     private function snapshot(OperationActor $actor):array {
-        $this->policy->require($actor,['site:read','files:read']);$lock=SiteMutationLock::acquire($this->workspace->mutationLockPath(),$this->db);$this->workspace->assertReady();
+        // A reader (page lists for the Studio and agents): wait briefly while another request holds the site lock.
+        $this->policy->require($actor,['site:read','files:read']);$lock=SiteMutationLock::acquireWithin(8.0,$this->workspace->mutationLockPath(),$this->db);$this->workspace->assertReady();
         if($this->workspace->status()['reservation_operation_id']!==null)throw new OperationException('operation_pending','Finish or recover the current website operation before reading pages.');
         $sources=WorkspaceFiles::read($this->workspace,null,$unusedIdentity,$unusedReused,\VoxelSite\Capacity::OFF);$rows=$this->db->query('SELECT * FROM pages ORDER BY id LIMIT 501');
         if(count($rows)>500)throw new OperationException('size_limit','Page inventory exceeds 500 rows.');$byFile=array_column($rows,null,'file_path');$pages=[];

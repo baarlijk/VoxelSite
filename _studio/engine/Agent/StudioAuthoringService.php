@@ -37,7 +37,8 @@ final class StudioAuthoringService
         }
         if(SitePathPolicy::type($path)==='binary')throw new OperationException('invalid_path','Read binary assets through Assets.');
         if(SitePathPolicy::type($path)==='forms')$this->policy->require($actor,['forms:read']);
-        $lock=SiteMutationLock::acquire($this->workspace->mutationLockPath(),$this->db);$this->workspace->assertReady();
+        // A reader: the visual editor loads a page's sources side by side, so wait briefly for the site lock.
+        $lock=SiteMutationLock::acquireWithin(8.0,$this->workspace->mutationLockPath(),$this->db);$this->workspace->assertReady();
         $absolute=$this->workspace->resolveDraft($path);
         if(!is_file($absolute))throw new OperationException('not_found','File not found.');
         if(filesize($absolute)>ChangeSetValidator::MAX_FILE_BYTES)throw new OperationException('size_limit','The editor supports source files up to 1 MiB.');

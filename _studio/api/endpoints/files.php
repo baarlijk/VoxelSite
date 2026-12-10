@@ -63,7 +63,7 @@ if (str_starts_with($promptPath, '_prompts/')) {
 try {
     if ($method === 'GET' && $path === '/files') {
         (new \VoxelSite\Agent\ActorPolicy($db))->require($actor,['files:read']);
-        $lock=\VoxelSite\SiteMutationLock::acquire($workspace->mutationLockPath(),$db);
+        $lock=\VoxelSite\SiteMutationLock::acquireWithin(8.0,$workspace->mutationLockPath(),$db);
         $files=listEditableFiles();
         try {(new \VoxelSite\Agent\ActorPolicy($db))->require($actor,['prompts:read']);}
         catch (\VoxelSite\Agent\OperationException) {$files=array_values(array_filter($files,fn($file)=>!str_starts_with($file['path'],'_prompts/')));}
