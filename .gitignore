@@ -163,3 +163,4 @@ _studio/logs/
 _studio/custom_prompts/*
 !_studio/custom_prompts/.gitkeep
 skills-lock.json
+/vendor/bin/

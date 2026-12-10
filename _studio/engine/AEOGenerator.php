@@ -225,12 +225,16 @@ class AEOGenerator
         // Pages (from page registry, verified to exist on disk)
         $pages = $this->loadIndexablePagesList();
         if (!empty($pages)) {
+            // Every page is also served as Markdown on its address plus .md (MarkdownExport); llms.txt links those.
+            $lines[] = 'Every page below is also available as Markdown: add `.md` to the URL (`/index.md` for the homepage).';
+            $lines[] = '';
             $lines[] = '## Pages';
             $lines[] = '';
             foreach ($pages as $page) {
                 $slug = $page['slug'];
                 $title = $page['title'];
-                $url = $baseUrl . self::slugPath($slug);
+                $path = self::slugPath($slug);
+                $url = $baseUrl . (MarkdownExport::markdownPath($path) ?? $path);
                 $lines[] = "- [{$title}]({$url})";
             }
             $lines[] = '';

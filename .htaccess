@@ -32,6 +32,12 @@
     # The Studio's own notes for the AI (owner decisions, open points) are not for visitors
     RewriteRule ^assets/data/(memory|design-intelligence)\.json$ - [F,L]
 
+    # ── Every page also as Markdown: /about.md, /index.md for the homepage, /en/about.md ──
+    # _studio/markdown.php asks this server for the page itself, so whatever guards the HTML guards the .md.
+    # A real file of that name keeps its own handling (README.md and the like stay refused above).
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule \.md$ _studio/markdown.php [L]
+
     # Block asset data JSON (site config) — uncomment if needed
     # RewriteRule ^assets/data/.*\.json$ - [F,L]
 

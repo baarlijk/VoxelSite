@@ -42,7 +42,7 @@ final class UpdatePackagePolicy
         // The recovery bridge and mutable data never belong to package activation.
         if(in_array($path,[self::BRIDGE,'_studio/update-gate.php'],true))return false;
         foreach(['_studio/engine/','_studio/api/','_studio/ui/','_studio/static/','_studio/prompts/','_studio/action-templates/','_studio/worker/','vendor/','assets/icons/','assets/library/'] as $prefix)if(str_starts_with($path,$prefix))return true;
-        return in_array($path,['_studio/index.php','_studio/install.php','_studio/mcp.php','_studio/workspace.php','_studio/agent-capabilities.json', '_studio/mcp-client-qualification.json','_studio/data/default-index.php','_studio/data/default-unpublish-index.php','_studio/data/demo-root-actions-bar.php'],true);
+        return in_array($path,['_studio/index.php','_studio/install.php','_studio/mcp.php','_studio/markdown.php','_studio/workspace.php','_studio/agent-capabilities.json', '_studio/mcp-client-qualification.json','_studio/data/default-index.php','_studio/data/default-unpublish-index.php','_studio/data/demo-root-actions-bar.php'],true);
     }
     /** Metadata validation never executes archive code or follows entry links. */
     public static function inventory(\ZipArchive $zip):array

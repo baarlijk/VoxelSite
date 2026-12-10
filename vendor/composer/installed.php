@@ -3,11 +3,11 @@
         'name' => 'voxelsite/voxelsite',
         'pretty_version' => 'dev-main',
         'version' => 'dev-main',
-        'reference' => 'abfd415fc73a7173503930481dacaf037bee4fa5',
+        'reference' => 'e031b477ec3592ca11c454bf6a3698003182ba93',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
-        'dev' => true,
+        'dev' => false,
     ),
     'versions' => array(
         'brick/math' => array(
@@ -52,6 +52,15 @@
             'reference' => '754b3604fb2984c71f4af4a9cbe7b57f346ec1f3',
             'type' => 'library',
             'install_path' => __DIR__ . '/../league/config',
+            'aliases' => array(),
+            'dev_requirement' => false,
+        ),
+        'league/html-to-markdown' => array(
+            'pretty_version' => '5.2.4',
+            'version' => '5.2.4.0',
+            'reference' => '18ab72b9c26d25ad43107632e8448a63c67e7483',
+            'type' => 'library',
+            'install_path' => __DIR__ . '/../league/html-to-markdown',
             'aliases' => array(),
             'dev_requirement' => false,
         ),
@@ -163,7 +172,7 @@
         'voxelsite/voxelsite' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => 'abfd415fc73a7173503930481dacaf037bee4fa5',
+            'reference' => 'e031b477ec3592ca11c454bf6a3698003182ba93',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
