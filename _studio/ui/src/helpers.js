@@ -6,14 +6,17 @@
  */
 
 /**
- * Escape a string for safe insertion into HTML.
- * Uses a reusable text node to avoid per-call DOM element creation.
+ * Escape a string for safe insertion into HTML: element content and quoted
+ * attribute values alike. Quotes are escaped too, because the views use this
+ * inside attributes (value="…", title="…", data-…="…"); serialising a text
+ * node, as this did before, leaves " and ' alone, so a quote in site data or
+ * in a 404 path from the access log could close the attribute and add an
+ * event handler that runs in the Studio.
  */
-const _escapeEl = typeof document !== 'undefined' ? document.createElement('span') : null;
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export function escapeHtml(str) {
   if (!str) return '';
-  _escapeEl.textContent = str;
-  return _escapeEl.innerHTML;
+  return String(str).replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
 }
 
 /**
