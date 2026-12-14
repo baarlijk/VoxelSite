@@ -584,7 +584,10 @@ final class Discovery
             }
         }
         // No logo and no icon of its own: a monogram (the first letter of the site name), so every site has an icon.
-        if ($source === null && $icons['svg'] === null && !is_file($this->root . '/favicon.ico') && $name !== '') {
+        // A favicon.ico an earlier build made from that monogram is not an icon of the site itself.
+        $favicon = $this->root . '/favicon.ico';
+        $ownFavicon = is_file($favicon) && hash_file('sha256', $favicon) !== ($ours['favicon.ico']['hash'] ?? '');
+        if ($source === null && $icons['svg'] === null && !$ownFavicon && $name !== '') {
             $file = 'assets/images/icons/monogram.svg';
             $this->writeIfChanged($file, $this->monogram($name));
             $source = $this->root . '/' . $file;

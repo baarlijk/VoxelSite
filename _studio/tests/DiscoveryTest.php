@@ -201,6 +201,17 @@ try {
     (new Discovery($root, $settings, $fetchPlain, strtotime('2026-12-10 12:00:00 UTC')))->run();
     $monogram = (string) @file_get_contents($root . '/assets/images/icons/monogram.svg');
     check(str_contains($monogram, '>V</text>') && (!is_executable('/usr/bin/rsvg-convert') || is_file($root . '/favicon.ico')), 'no logo: a monogram icon with the first letter of the site name');
+    // The next build keeps it: the favicon.ico made from the monogram is not an icon of the site itself.
+    if (is_executable('/usr/bin/rsvg-convert')) {
+        $first = file_get_contents($root . '/manifest.webmanifest');
+        (new Discovery($root, $settings, $fetchPlain, strtotime('2026-12-11 12:00:00 UTC')))->run();
+        $second = (string) file_get_contents($root . '/manifest.webmanifest');
+        check($second === $first && (json_decode($second, true)['icons'][0]['src'] ?? '') === '/assets/images/icons/monogram.svg', 'a second build keeps the monogram icons in the manifest');
+        // A favicon.ico the site puts in its place is its own: no monogram next to it.
+        file_put_contents($root . '/favicon.ico', "\0\0\1\0own");
+        (new Discovery($root, $settings, $fetchPlain, strtotime('2026-12-12 12:00:00 UTC')))->run();
+        check(file_get_contents($root . '/favicon.ico') === "\0\0\1\0own" && !str_contains((string) file_get_contents($root . '/manifest.webmanifest'), 'monogram'), 'a favicon.ico of the site itself stays and replaces the monogram');
+    }
 
     // The web server does not answer: nothing is overwritten with empty lists.
     $sitemapBefore = (string) file_get_contents($root . '/sitemap.xml');
