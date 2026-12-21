@@ -241,11 +241,14 @@ final class HeadCompletion
                 if ($md !== null) $add[] = '<link rel="alternate" type="text/markdown" href="' . self::e($md) . '"' . ($title !== '' ? ' title="' . self::e($title) . '"' : '') . '>';
             }
             // The llms.txt that covers this page (llmstxt.org: rel="describedby"), the one of its language.
-            $llms = $profile['llms'][$short] ?? $profile['llms'][(string) ($profile['language'] ?? '')] ?? null;
+            // Discovery groups pages by language folder, even when the HTML only names the base language.
+            $folder = explode('/', ltrim($path, '/'), 2)[0];
+            $code = in_array($folder, $profile['languages'] ?? [], true) && explode('-', $folder)[0] === $short ? $folder : $lang;
+            $llms = $profile['llms'][$code] ?? $profile['llms'][$short] ?? $profile['llms'][(string) ($profile['language'] ?? '')] ?? null;
             if (is_string($llms) && self::firstLink($links, 'describedby') === null) {
                 $add[] = '<link rel="describedby" href="' . self::e($llms) . '">';
             }
-            $feed = $profile['feeds'][$short] ?? $profile['feeds'][(string) ($profile['language'] ?? '')] ?? null;
+            $feed = $profile['feeds'][$code] ?? $profile['feeds'][$short] ?? $profile['feeds'][(string) ($profile['language'] ?? '')] ?? null;
             if (is_array($feed) && !self::hasAlternateType($links, 'application/rss+xml') && !self::hasAlternateType($links, 'application/atom+xml')) {
                 $add[] = '<link rel="alternate" type="application/rss+xml" href="' . self::e((string) $feed['href']) . '" title="' . self::e((string) ($feed['title'] ?? $siteName)) . '">';
             }

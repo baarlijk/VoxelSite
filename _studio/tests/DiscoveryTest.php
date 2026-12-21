@@ -119,6 +119,13 @@ $site = [
     '/en/' => [200, $page('en', 'Example', $hreflang('/', '/en/'))],
     '/en/work' => [200, $page('en', 'Work', $hreflang('/werk', '/en/work'))],
 ];
+foreach (['zh-hans' => 'Simplified', 'zh-hant' => 'Traditional'] as $code => $title) {
+    mkdir("$root/$code");
+    file_put_contents("$root/$code/index.php", '<?php');
+    file_put_contents("$root/$code/post.php", '<?php');
+    $site["/$code/"] = [200, $page($code, $title)];
+    $site["/$code/post"] = [200, $page('zh', $title, '', '{"@type":"BlogPosting","datePublished":"2026-12-05"}')];
+}
 $requested = [];
 $fetch = static function (array $requests) use ($site, &$requested): array {
     $out = [];
@@ -138,7 +145,8 @@ try {
     $xml = simplexml_load_string($sitemap);
     check($xml !== false, 'sitemap.xml is well-formed XML');
     $locs = array_map('strval', $xml->xpath('//*[local-name()="loc"]'));
-    check($locs === ['https://example.test/', 'https://example.test/blog', 'https://example.test/blog/eerste', 'https://example.test/en/', 'https://example.test/en/work', 'https://example.test/werk'], 'only indexable, canonical pages with status 200, the homepage first');
+    check($locs === ['https://example.test/', 'https://example.test/blog', 'https://example.test/blog/eerste', 'https://example.test/en/', 'https://example.test/en/work', 'https://example.test/werk',
+        'https://example.test/zh-hans/', 'https://example.test/zh-hans/post', 'https://example.test/zh-hant/', 'https://example.test/zh-hant/post'], 'only indexable, canonical pages with status 200, the homepage first');
     check(!str_contains($sitemap, 'verborgen') && !str_contains($sitemap, '/oud') && !str_contains($sitemap, 'kopie') && !str_contains($sitemap, '.md'), 'no noindex page, redirect, page with another canonical or .md');
     check(str_contains($sitemap, '<xhtml:link rel="alternate" hreflang="en" href="https://example.test/en/work"/>') && str_contains($sitemap, 'hreflang="x-default" href="https://example.test/werk"'), 'hreflang with every language version and x-default');
     check(!str_contains($sitemap, '<priority>') && preg_match('~<loc>https://example.test/blog</loc>\s*<lastmod>2026-12-05T~', $sitemap) === 1, 'no priority; a listing page dates from its newest page below it');
@@ -164,7 +172,15 @@ try {
     check(file_get_contents($root . '/' . str_repeat('a1', 16) . '.txt') === str_repeat('a1', 16), 'the IndexNow key file');
     check(str_contains((string) file_get_contents($root . '/.user.ini'), 'auto_prepend_file = "' . realpath($root) . '/_studio/engine/head-prepend.php"'), '.user.ini prepends the head completion with an absolute path');
     $profile = json_decode((string) file_get_contents($root . '/_studio/data/head-profile.json'), true);
-    check($profile['languages'] === ['nl', 'en'] && $profile['organization']['@type'] === 'Organization' && $profile['feeds']['nl']['href'] === '/feed.xml' && $profile['llms']['en'] === '/en/llms.txt', 'the head profile: languages, organisation, feed, llms per language');
+    foreach (['zh-hans', 'zh-hant'] as $code) {
+        check(is_file("$root/$code/llms.txt") && is_file("$root/$code/llms-full.txt"), "$code has both discovery files");
+        $link = "https://example.test/$code/post.md";
+        check(str_contains(file_get_contents("$root/$code/llms.txt"), $link) && !str_contains($llms, $link), "$code links stay out of the main index");
+        $head = HeadCompletion::complete($site["/$code/post"][1], $profile, ['status' => 200, 'path' => "/$code/post"]);
+        check(str_contains($head, 'rel="describedby" href="/' . $code . '/llms.txt"')
+            && str_contains($head, 'type="application/rss+xml" href="/' . $code . '/feed.xml"'), "$code uses its own index and feed");
+    }
+    check($profile['languages'] === ['nl', 'en', 'zh-hans', 'zh-hant'] && $profile['organization']['@type'] === 'Organization' && $profile['feeds']['nl']['href'] === '/feed.xml' && $profile['llms']['en'] === '/en/llms.txt', 'the head profile: languages, organisation, feed, llms per language');
     check(($profile['page_types']['/blog'] ?? null) === 'CollectionPage', 'the blog listing is a CollectionPage');
     check(substr(sprintf('%o', fileperms($root . '/_studio/data/head-profile.json')), -3) === '600', 'the profile is private to the site user');
 

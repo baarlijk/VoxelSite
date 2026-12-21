@@ -33,7 +33,9 @@ final class Discovery
     private const LANGUAGE_NAMES = ['nl' => 'Dutch', 'en' => 'English', 'de' => 'German', 'fr' => 'French', 'es' => 'Spanish',
         'it' => 'Italian', 'pt' => 'Portuguese', 'sv' => 'Swedish', 'da' => 'Danish', 'nb' => 'Norwegian', 'fi' => 'Finnish',
         'el' => 'Greek', 'pl' => 'Polish', 'cs' => 'Czech', 'hu' => 'Hungarian', 'ro' => 'Romanian', 'uk' => 'Ukrainian',
-        'tr' => 'Turkish', 'ja' => 'Japanese', 'ko' => 'Korean', 'zh' => 'Chinese', 'ar' => 'Arabic', 'he' => 'Hebrew'];
+        'tr' => 'Turkish', 'ja' => 'Japanese', 'ko' => 'Korean', 'zh' => 'Chinese',
+        'zh-hans' => 'Simplified Chinese', 'zh-hant' => 'Traditional Chinese', 'pt-br' => 'Brazilian Portuguese',
+        'ar' => 'Arabic', 'he' => 'Hebrew'];
 
     private string $root;
     private string $base;
@@ -230,7 +232,9 @@ final class Discovery
         $homes = [$main => '/'];
         foreach ($pages as $path => $page) {
             if (!preg_match('~^/([a-z]{2,3}(?:-[a-z0-9]{2,8})?)/$~', $path, $m) || !$page['html']) continue;
-            if ($page['lang'] !== '' && $page['lang'] === explode('-', $m[1])[0] && $page['lang'] !== $main) $homes[$page['lang']] = $path;
+            // Validate the base language, but keep the folder tag so /zh-hans/ and /zh-hant/ cannot overwrite each other.
+            $code = $m[1];
+            if ($code !== $main && $page['lang'] === explode('-', $code)[0]) $homes[$code] = $path;
         }
         return $homes;
     }
