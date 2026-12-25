@@ -139,10 +139,11 @@ if ($method === 'POST' && $path === '/auth/send-reset') {
         return;
     }
 
+    // Every request counts towards the limit, also a successful one.
+    $auth->recordAttempt($ip, (string) ($body['email'] ?? ''), false);
     $result = $auth->sendResetEmail($body['email']);
 
     if (!$result['ok']) {
-        $auth->recordAttempt($ip, (string) ($body['email'] ?? ''), false);
         jsonResponse(['ok' => false, 'error' => [
             'code'    => 'send_failed',
             'message' => $result['error'],

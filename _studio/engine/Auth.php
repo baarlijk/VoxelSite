@@ -34,6 +34,7 @@ class Auth
 
     /** Session lifetime in days */
     private const SESSION_DAYS = 30;
+    private const RESET_MAIL_COOLDOWN_SECONDS = 300;
 
     public function __construct(?Database $db = null)
     {
@@ -196,7 +197,9 @@ class Auth
     /**
      * Update user password. Requires knowing the current password.
      *
-     * Returns true on success, false if current password is wrong.
+     * Returns true on success, false if current password is wrong. Every other
+     * session of this user ends, and a pending reset link stops working: a
+     * password change must lock out whoever had the old password or cookie.
      */
     public function updatePassword(int $userId, string $currentPassword, string $newPassword): bool
     {
@@ -213,6 +216,9 @@ class Auth
             'password_hash' => password_hash($newPassword, PASSWORD_DEFAULT),
             'updated_at'    => now(),
         ], 'id = ?', [$userId]);
+
+        $this->db->delete('sessions', 'user_id = ? AND id != ?', [$userId, (string) ($_COOKIE['vs_session'] ?? '')]);
+        @unlink(dirname(__DIR__, 2) . '/_data/.reset-token');
 
         return true;
     }
@@ -453,6 +459,14 @@ class Auth
         // Generate token
         $token = bin2hex(random_bytes(32)); // 64 hex chars
         $tokenFile = dirname(__DIR__, 2) . '/_data/.reset-token';
+
+        // One reset mail per account per few minutes, from any address: the form
+        // is public and must not be able to fill the owner's mailbox.
+        $pending = is_file($tokenFile) ? json_decode((string) file_get_contents($tokenFile), true) : null;
+        if (is_array($pending) && ($pending['email'] ?? '') === $email
+            && ($pending['expires_at'] ?? 0) - 3600 > time() - self::RESET_MAIL_COOLDOWN_SECONDS) {
+            return ['ok' => true];
+        }
 
         // Store token data (hashed token for comparison, raw is emailed)
         $tokenData = [
