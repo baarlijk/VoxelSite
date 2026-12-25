@@ -39,4 +39,22 @@ if ($windows) {
     checkPath(Path::trustedRoot('///') === '/', 'POSIX root retained');
     checkPath(Path::contains('/tmp/file', '/'), 'POSIX root containment');
 }
+// Under open_basedir the ancestor check stops at the allowed root: no warning per folder above it.
+if (!$windows && ini_get('open_basedir') === '') {
+    $base = $root . '/basedir-' . bin2hex(random_bytes(4));
+    mkdir($base . '/site/inner', 0700, true);
+    symlink($base . '/site/inner', $base . '/site/link');
+    $code = 'set_error_handler(function ($n, $m) { fwrite(STDERR, $m . "\n"); exit(2); });'
+        . 'require ' . var_export(dirname(__DIR__) . '/engine/FilesystemPath.php', true) . ';'
+        . 'VoxelSite\\FilesystemPath::assertNoSymlinkAncestors(' . var_export($base . '/site/inner', true) . ', "unsafe");'
+        . 'try { VoxelSite\\FilesystemPath::assertNoSymlinkAncestors(' . var_export($base . '/site/link', true) . ', "unsafe"); exit(3); }'
+        . 'catch (RuntimeException) {}';
+    $allowed = $base . '/site/' . PATH_SEPARATOR . dirname(__DIR__) . '/';
+    exec(escapeshellarg(PHP_BINARY) . ' -d open_basedir=' . escapeshellarg($allowed) . ' -r ' . escapeshellarg($code) . ' 2>&1', $output, $exit);
+    checkPath($exit === 0 && $output === [], 'Ancestor check under open_basedir: ' . implode(' ', $output));
+    unlink($base . '/site/link');
+    rmdir($base . '/site/inner');
+    rmdir($base . '/site');
+    rmdir($base);
+}
 echo "Filesystem paths: $passed passed\n";

@@ -51,6 +51,8 @@ final class FilesystemPath
     {
         $path = self::trimRoot(self::normalize($path));
         if (!self::isAbsolute($path)) throw new \RuntimeException($message);
+        // Folders above open_basedir belong to the host: PHP refuses to look there and warns once per folder.
+        $allowed = array_values(array_filter(explode(PATH_SEPARATOR, (string) ini_get('open_basedir'))));
         while (true) {
             clearstatcache(true, $path);
             if (is_link($path)) throw new \RuntimeException($message);
@@ -59,6 +61,7 @@ final class FilesystemPath
                 && preg_match('~\A(?:[A-Za-z]:/|//[^/]+/[^/]+)\z~', $path))) break;
             $parent = self::normalize(dirname($path));
             if ($parent === $path || !self::isAbsolute($parent)) break;
+            if ($allowed !== [] && !array_filter($allowed, fn(string $root): bool => self::contains($parent, $root))) break;
             $path = $parent;
         }
     }
